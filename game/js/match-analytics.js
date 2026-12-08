@@ -62,8 +62,24 @@ export function recordShotAnalytics(state, shooter, xg, isOnTarget, speedKmh) {
   return ev;
 }
 
+export function markLatestShotOnTarget(state, shotTeam) {
+  if (!shotTeam) return;
+  if (!state.ball.shotOnTargetCounted) {
+    state.ball.shotOnTargetCounted = true;
+    state.stats[shotTeam].shotsOnTarget += 1;
+  }
+  if (!state.shotEvents) return;
+  for (let i = state.shotEvents.length - 1; i >= 0; i -= 1) {
+    if (state.shotEvents[i].team === shotTeam) {
+      state.shotEvents[i].onTarget = true;
+      return;
+    }
+  }
+}
+
 export function markLatestShotAsGoal(state, scoringTeam, scorer) {
   if (!state.shotEvents) state.shotEvents = [];
+  markLatestShotOnTarget(state, scoringTeam);
   for (let i = state.shotEvents.length - 1; i >= 0; i -= 1) {
     const ev = state.shotEvents[i];
     if (ev.team === scoringTeam && !ev.isGoal) {

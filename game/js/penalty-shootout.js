@@ -131,12 +131,13 @@ export function stepPenaltyShootout(state, dt, inputState, rng, callbacks = {}) 
         const power = inputState.shootReleased ? Math.max(0.45, inputState.releasedChargeRatio) : 0.72;
         so.shotTargetY = so.aimY;
         so.shotPower = power;
-        // AI keeper chooses corner
+        // AI keeper chooses corner with realistic ~26% correct-side anticipation
         const guessRoll = rng.next();
+        const farSide = so.shotTargetY < PITCH.centerY ? 52 : -52;
         so.keeperTargetY =
-          guessRoll < 0.34
-            ? so.shotTargetY + rng.range(-18, 18)
-            : PITCH.centerY + (rng.next() < 0.5 ? -52 : 52);
+          guessRoll < 0.26
+            ? so.shotTargetY + rng.range(-12, 12)
+            : PITCH.centerY + farSide;
         launchPenaltyStrike(state, kicker, keeper, so, callbacks);
       }
     } else {
@@ -170,13 +171,14 @@ export function stepPenaltyShootout(state, dt, inputState, rng, callbacks = {}) 
     if (ball.trail.length > 16) ball.trail.shift();
 
     if (keeper) {
-      keeper.y += (so.keeperTargetY - keeper.y) * Math.min(1, dt * 11);
+      const diveLerp = kickerTeam === 'home' ? 7.4 : 10.5;
+      keeper.y += (so.keeperTargetY - keeper.y) * Math.min(1, dt * diveLerp);
       keeper.diveTimer = Math.max(0, keeper.diveTimer - dt);
     }
 
     if (ball.x >= PITCH.right - 10) {
       const distSave = keeper ? Math.abs(keeper.y - ball.y) : 999;
-      const isSaved = distSave < 25;
+      const isSaved = distSave < 18.5;
       const scored = !isSaved;
 
       if (kickerTeam === 'home') {

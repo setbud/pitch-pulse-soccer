@@ -66,6 +66,12 @@ export function createMatchState(options = {}) {
     shootout: null,
     shotEvents: [],
     playerRatings: {},
+    yellowCards: { home: 0, away: 0 },
+    commentary: {
+      text: 'Welcome to Pitch Pulse Stadium — live 2.5D Cup coverage!',
+      mood: 'live',
+      updatedAt: 0,
+    },
     passTriangle: null,
     shotArcPreview: [],
     netRipple: {

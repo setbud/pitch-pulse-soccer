@@ -1,24 +1,27 @@
-// Multi-touch mobile gamepad: left-thumb analog virtual joystick & right-thumb action buttons.
+// Simplified context-sensitive mobile gamepad: analog stick with auto-sprint rim + 3 ergonomic thumb buttons (Attack: SHOOT/PASS/LOB · Defense: TKL/SWP/PRS).
 
 export function createTouchController(inputController, handlers = {}) {
   const padEl = document.getElementById('touch-gamepad');
+  const clusterEl = document.getElementById('touch-cluster');
   const stickZone = document.getElementById('touch-stick-zone');
   const stickKnob = document.getElementById('touch-stick-knob');
   const btnPass = document.getElementById('touch-btn-pass');
   const btnShoot = document.getElementById('touch-btn-shoot');
-  const btnLob = document.getElementById('touch-btn-lob');
-  const btnTackle = document.getElementById('touch-btn-tackle');
-  const btnSprint = document.getElementById('touch-btn-sprint');
-  const btnSwitch = document.getElementById('touch-btn-switch');
+  const btnAux = document.getElementById('touch-btn-aux');
 
   if (!padEl || !stickZone || !stickKnob) {
-    return { destroy() {} };
+    return { syncContext() {}, reset() {} };
   }
 
   let stickPointerId = null;
   let stickCenterX = 0;
   let stickCenterY = 0;
+  let currentMode = 'attack';
   const maxRadius = 42;
+
+  function isOffense() {
+    return handlers.isHomePossession ? handlers.isHomePossession() : true;
+  }
 
   function enableTouchMode() {
     document.body.classList.add('is-touch');
@@ -47,17 +50,20 @@ export function createTouchController(inputController, handlers = {}) {
 
     const norm = clamped / maxRadius;
     if (norm < 0.14) {
+      stickZone.classList.remove('is-sprinting');
       inputController.setTouchMove(0, 0, false);
     } else {
-      // Pushing joystick cleanly to the outer rim (>88%) engages smooth auto-sprint
-      inputController.setTouchMove(Math.cos(angle) * norm, Math.sin(angle) * norm, norm > 0.88);
+      // Pushing joystick cleanly past 72% engages smooth automatic sprint!
+      const autoSprint = norm > 0.72;
+      stickZone.classList.toggle('is-sprinting', autoSprint);
+      inputController.setTouchMove(Math.cos(angle) * norm, Math.sin(angle) * norm, autoSprint);
     }
   }
 
   function resetStick() {
     stickPointerId = null;
     stickKnob.style.transform = 'translate(0px, 0px)';
-    stickZone.classList.remove('is-active');
+    stickZone.classList.remove('is-active', 'is-sprinting');
     inputController.setTouchMove(0, 0, false);
   }
 
@@ -114,26 +120,62 @@ export function createTouchController(inputController, handlers = {}) {
     btn.addEventListener('pointercancel', release);
   }
 
-  bindHoldButton(btnPass, () => inputController.triggerTouchPass(), null);
-  bindHoldButton(btnLob, () => inputController.triggerTouchLob(), null);
-  bindHoldButton(btnSwitch, () => inputController.triggerTouchSwitch(), null);
+  // Primary button: SHOOT (charge & release) on offense / TACKLE on defense
   bindHoldButton(
     btnShoot,
-    () => inputController.beginTouchShotCharge(),
-    () => inputController.releaseTouchShotCharge()
+    () => {
+      if (isOffense()) {
+        inputController.beginTouchShotCharge();
+      } else {
+        inputController.setTouchTacklePress(true);
+      }
+    },
+    () => {
+      inputController.releaseTouchShotCharge();
+      inputController.setTouchTacklePress(false);
+    }
   );
+
+  // Secondary button: PASS on offense / SWITCH player on defense
   bindHoldButton(
-    btnTackle,
-    () => inputController.setTouchTacklePress(true),
-    () => inputController.setTouchTacklePress(false)
+    btnPass,
+    () => {
+      if (isOffense()) {
+        inputController.triggerTouchPass();
+      } else {
+        inputController.triggerTouchSwitch();
+      }
+    },
+    null
   );
+
+  // Aux button: LOB on offense / TEAM PRESS on defense
   bindHoldButton(
-    btnSprint,
-    () => inputController.setTouchSprint(true),
-    () => inputController.setTouchSprint(false)
+    btnAux,
+    () => {
+      if (isOffense()) {
+        inputController.triggerTouchLob();
+      } else {
+        inputController.setTouchTacklePress(true);
+      }
+    },
+    () => {
+      inputController.setTouchTacklePress(false);
+    }
   );
+
+  function syncContext(hasBall) {
+    const nextMode = hasBall ? 'attack' : 'defense';
+    if (nextMode === currentMode) return;
+    currentMode = nextMode;
+    if (clusterEl) clusterEl.dataset.mode = nextMode;
+    if (btnShoot) btnShoot.textContent = hasBall ? 'SHOOT' : 'TACKLE';
+    if (btnPass) btnPass.textContent = hasBall ? 'PASS' : 'SWITCH';
+    if (btnAux) btnAux.textContent = hasBall ? 'LOB' : 'PRESS';
+  }
 
   return {
     reset: resetStick,
+    syncContext,
   };
 }

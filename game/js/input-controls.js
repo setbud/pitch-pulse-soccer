@@ -60,6 +60,14 @@ export function createInputController(canvas, handlers = {}) {
       if (handlers.onToggleMute) handlers.onToggleMute();
       return;
     }
+    if (code === 'KeyV') {
+      if (handlers.onToggleVoice) handlers.onToggleVoice();
+      return;
+    }
+    if (code === 'KeyF') {
+      if (handlers.onToggleFullscreen) handlers.onToggleFullscreen();
+      return;
+    }
     if (code === 'Digit1') {
       if (handlers.onSetMentality) handlers.onSetMentality('defend');
       return;

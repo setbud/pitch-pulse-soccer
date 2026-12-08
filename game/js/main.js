@@ -14,6 +14,8 @@ import {
 import { createInputController } from './input-controls.js';
 import { createTouchController } from './touch-controls.js';
 import { createCrowdAudio } from './crowd-audio.js';
+import { createMusicComposer } from './music-composer.js';
+import { createMatchCommentary } from './match-commentary.js';
 import { createHudController } from './hud-controller.js';
 import { startKickoff } from './set-pieces.js';
 import { getReplayRenderState } from './replay-recorder.js';
@@ -26,6 +28,8 @@ const canvas = document.getElementById('pitch-canvas');
 const ctx = canvas.getContext('2d');
 const pitchRenderer = createPitchRenderer();
 const audio = createCrowdAudio();
+const music = createMusicComposer();
+const commentary = createMatchCommentary();
 
 const query = new URLSearchParams(window.location.search);
 const shotParam = query.get('shot');
@@ -39,26 +43,45 @@ const audioCallbacks = {
   onKick(intensity) {
     audio.playKick(intensity);
   },
+  onPass(passer, receiver) {
+    if (matchState && Math.hypot(receiver.x - passer.x, receiver.y - passer.y) > 130) {
+      commentary.onPassBuildUp(matchState, passer, receiver);
+    }
+  },
+  onPowerShot(shooter, speedKmh) {
+    if (matchState) commentary.onPowerShot(matchState, shooter, speedKmh);
+  },
   onWhistle(kind) {
     audio.playWhistle(kind);
   },
   onPostHit() {
     audio.playPostClang();
+    if (matchState) commentary.onPostHit(matchState);
   },
   onTackle(isSlide) {
     audio.playTackle(isSlide);
   },
-  onSave() {
-    audio.playCrowdGasp();
+  onFoul(offender, isYellow, isPenalty) {
+    if (matchState) commentary.onFoul(matchState, offender, isYellow, isPenalty);
   },
-  onGoal() {
+  onCpuTacticsShift(teamKey, mentalityLabel) {
+    if (matchState) commentary.onTacticalShift(matchState, teamKey, mentalityLabel);
+  },
+  onSave(keeper) {
+    audio.playCrowdGasp();
+    if (matchState) commentary.onSave(matchState, keeper);
+  },
+  onGoal(scoringTeam, goalEvent) {
     audio.playGoalFanfare();
     audio.playWhistle('single');
+    if (matchState) commentary.onGoal(matchState, scoringTeam, goalEvent);
   },
   onReplayStart() {
     audio.playReplayWhoosh();
   },
   onFullTime(state) {
+    music.setMode('menu');
+    commentary.onFullTime(state);
     let cupOutcome = null;
     if (state.cup && state.cup.active) {
       cupOutcome = recordCupMatchResult(state.cup, state.score.home, state.score.away, state.shootout);
@@ -81,8 +104,55 @@ function previewOptionsOnPitch(opts) {
   hud.syncHud(matchState);
 }
 
+function isFullscreenActive() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function requestCinemaFullscreen() {
+  const target = document.documentElement;
+  const req = target.requestFullscreen || target.webkitRequestFullscreen;
+  if (!req) return;
+  try {
+    const p = req.call(target);
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        if (screen.orientation && typeof screen.orientation.lock === 'function') {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  } catch {
+    // Fullscreen may be unsupported on some mobile browsers
+  }
+}
+
+function toggleFullscreen() {
+  if (isFullscreenActive()) {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (exit) {
+      try {
+        exit.call(document)?.catch?.(() => {});
+      } catch {
+        // ignore
+      }
+    }
+  } else {
+    requestCinemaFullscreen();
+  }
+}
+
 function startNewMatch(options, reuseCup = false) {
   audio.unlock();
+  music.unlock();
+  commentary.unlock();
+  // On mobile/touch devices, enter cinema fullscreen automatically on KICK OFF!
+  const isTouchDevice =
+    document.body.classList.contains('is-touch') ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  if (isTouchDevice && !isFullscreenActive()) {
+    requestCinemaFullscreen();
+  }
+  music.setMode('match');
   let awayClubId = options.awayClubId;
 
   if (options.matchMode === 'cup') {
@@ -111,8 +181,10 @@ function startNewMatch(options, reuseCup = false) {
 
   if (options.matchMode === 'shootout') {
     startPenaltyShootout(matchState, audioCallbacks);
+    commentary.onShootoutStart(matchState);
   } else {
     startKickoff(matchState, 'home', audioCallbacks);
+    commentary.onKickoff(matchState, 'home');
   }
   hud.closeAllDialogs();
   hud.syncHud(matchState);
@@ -127,10 +199,12 @@ function setLiveMentality(mentalityId) {
   if (!matchState || !matchState.tactics || !MENTALITIES[mentalityId]) return;
   matchState.tactics.homeMentality = mentalityId;
   showBanner(matchState, 'TACTICS', MENTALITIES[mentalityId].label, `FORMATION ${matchState.tactics.homeFormation}`, 'neutral', 0.95);
+  commentary.onTacticalShift(matchState, 'home', MENTALITIES[mentalityId].label);
   hud.syncHud(matchState);
 }
 
 function openMainMenu() {
+  music.setMode('menu');
   if (matchState) {
     matchState.phase = 'setup';
   }
@@ -162,8 +236,16 @@ function restartMatch() {
 
 function toggleMute() {
   audio.unlock();
+  music.unlock();
   const isMuted = audio.toggleMute();
+  music.setMuted(isMuted);
+  commentary.setMuted(isMuted);
   hud.setMutedVisual(isMuted);
+}
+
+function toggleVoiceCommentary() {
+  const enabled = commentary.toggleVoice();
+  hud.setVoiceVisual(enabled);
 }
 
 const hud = createHudController({
@@ -176,42 +258,68 @@ const hud = createHudController({
   onResumeMatch: resumeMatch,
   onRestartMatch: restartMatch,
   onToggleMute: toggleMute,
+  onToggleVoice: toggleVoiceCommentary,
+  onToggleFullscreen: toggleFullscreen,
+});
+
+document.addEventListener('fullscreenchange', () => {
+  hud.setFullscreenVisual(isFullscreenActive());
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  hud.setFullscreenVisual(isFullscreenActive());
 });
 
 const input = createInputController(canvas, {
-  onUserGesture: () => audio.unlock(),
+  onUserGesture: () => {
+    audio.unlock();
+    music.unlock();
+    commentary.unlock();
+    if (matchState && matchState.phase === 'setup') music.setMode('menu');
+  },
   onTogglePause: togglePause,
   onRestart: restartMatch,
   onToggleMute: toggleMute,
+  onToggleVoice: toggleVoiceCommentary,
+  onToggleFullscreen: toggleFullscreen,
   onSetMentality: setLiveMentality,
 });
 
-createTouchController(input, {
-  onUserGesture: () => audio.unlock(),
+const touchController = createTouchController(input, {
+  onUserGesture: () => {
+    audio.unlock();
+    music.unlock();
+    commentary.unlock();
+  },
+  isHomePossession: () =>
+    Boolean(matchState && (matchState.possessionTeam === 'home' || matchState.phase === 'shootout')),
 });
 
 function renderFrame(state) {
   const drawState = state.phase === 'replay' ? getReplayRenderState(state) : state;
 
+  // Always reset transform cleanly at frame start so a recovered error can never shift future frames
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.save();
-  if (drawState.cameraShake > 0.2 && !drawState.isReplayFrame) {
-    const shakeX = Math.sin(drawState.simTime * 74) * drawState.cameraShake * 0.55;
-    const shakeY = Math.cos(drawState.simTime * 61) * drawState.cameraShake * 0.45;
-    ctx.translate(shakeX, shakeY);
-  }
+  try {
+    if (drawState.cameraShake > 0.2 && !drawState.isReplayFrame) {
+      const shakeX = Math.sin(drawState.simTime * 74) * drawState.cameraShake * 0.55;
+      const shakeY = Math.cos(drawState.simTime * 61) * drawState.cameraShake * 0.45;
+      ctx.translate(shakeX, shakeY);
+    }
 
-  pitchRenderer.renderBackground(ctx, drawState);
-  if (!drawState.isReplayFrame) {
-    renderTacticalOverlays(ctx, drawState);
+    pitchRenderer.renderBackground(ctx, drawState);
+    if (!drawState.isReplayFrame) {
+      renderTacticalOverlays(ctx, drawState);
+    }
+    renderPlayers(ctx, drawState);
+    renderSoccerBall(ctx, drawState);
+    pitchRenderer.renderGoals(ctx, drawState);
+    renderParticles(ctx, drawState);
+    renderShootoutOverlay(ctx, drawState);
+    pitchRenderer.renderAtmosphereForeground(ctx, drawState);
+  } finally {
+    ctx.restore();
   }
-  renderPlayers(ctx, drawState);
-  renderSoccerBall(ctx, drawState);
-  pitchRenderer.renderGoals(ctx, drawState);
-  renderParticles(ctx, drawState);
-  renderShootoutOverlay(ctx, drawState);
-  pitchRenderer.renderAtmosphereForeground(ctx, drawState);
-
-  ctx.restore();
 }
 
 // Deterministic screenshot staging mode (?shot=match|attack|goal|fulltime)
@@ -267,6 +375,8 @@ if (shotParam) {
       }
 
       audio.updateCrowdAmbience(matchState.crowdExcitement, matchState.weather?.mode === 'rain');
+      music.setExcitement(matchState.crowdExcitement);
+      touchController.syncContext(matchState.possessionTeam === 'home' || matchState.phase === 'shootout');
       renderFrame(matchState);
       hud.syncHud(matchState);
     } catch (err) {

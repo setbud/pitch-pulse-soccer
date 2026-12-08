@@ -4,7 +4,7 @@ import { DIFFICULTY_PROFILES, PHYSICS, PITCH, TEAMS } from './config.js';
 import { showBanner, spawnComicPopup, spawnShotBurst } from './match-state.js';
 import { executePass, updatePlayerLocomotion } from './player-physics.js';
 import { kickBall } from './ball-physics.js';
-import { bumpPlayerRating } from './match-analytics.js';
+import { bumpPlayerRating, markLatestShotOnTarget } from './match-analytics.js';
 import { triggerPhotographerFlashes } from './weather-lighting.js';
 
 function clamp(v, min, max) {
@@ -61,6 +61,9 @@ export function updateGoalkeeperAI(state, dt, callbacks = {}) {
       const ballSpeed = Math.hypot(ball.vx, ball.vy);
       if (ballSpeed > 340) {
         // Diving parry deflection out wide!
+        if (ball.isShot && ball.shotTeam) {
+          markLatestShotOnTarget(state, ball.shotTeam);
+        }
         const parryDirX = isHome ? 1 : -1;
         const parryDirY = ball.y >= PITCH.centerY ? 0.68 : -0.68;
         kickBall(ball, parryDirX * 265, parryDirY * 220, 95, 0, { isShot: false, team: gk.team });
@@ -75,9 +78,12 @@ export function updateGoalkeeperAI(state, dt, callbacks = {}) {
         spawnShotBurst(state, ball.x, ball.y, gk.team);
         spawnComicPopup(state, 'SAVE!', gk.x, gk.y, '#38bdf8', '#241914');
         showBanner(state, 'SAVE!', `${gk.name} PARRIES IT`, TEAMS[gk.team].name, gk.team, 1.15);
-        if (callbacks.onSave) callbacks.onSave();
+        if (callbacks.onSave) callbacks.onSave(gk);
       } else {
         // Clean catch
+        if (ball.isShot && ball.shotTeam) {
+          markLatestShotOnTarget(state, ball.shotTeam);
+        }
         state.carrierId = gk.id;
         state.possessionTeam = gk.team;
         state.lastTouchTeam = gk.team;
@@ -89,7 +95,7 @@ export function updateGoalkeeperAI(state, dt, callbacks = {}) {
         if (ballSpeed > 180) {
           state.stats[gk.team].saves += 1;
           bumpPlayerRating(state, gk.id, 0.35);
-          if (callbacks.onSave) callbacks.onSave();
+          if (callbacks.onSave) callbacks.onSave(gk);
         }
       }
       continue;

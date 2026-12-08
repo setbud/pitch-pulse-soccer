@@ -38,6 +38,7 @@ export function createRosterPlayers(teamKey) {
     diveTimer: 0,
     diveCooldown: 0,
     diveDirY: 0,
+    yellowCards: 0,
     aiDecisionTimer: 0.12 * idx,
   }));
 }
@@ -228,6 +229,7 @@ export function executePass(state, passer, targetAngle, targetPlayer, isLob, cal
   if (passer.team === 'home' && targetPlayer && targetPlayer.role !== 'GK') {
     state.activePlayerId = targetPlayer.id;
   }
+  if (callbacks.onPass && targetPlayer) callbacks.onPass(passer, targetPlayer);
   if (callbacks.onKick) callbacks.onKick(isLob ? 0.72 : 0.48);
 }
 
@@ -259,23 +261,10 @@ export function executeShot(state, shooter, aimAngle, chargeRatio, callbacks = {
   state.passTargetId = null;
   state.stats[shooter.team].shots += 1;
 
-  // Check whether initial shot ray heads strictly between the goalposts for shots-on-target & xG analytics
-  const targetGoalX = shooter.team === 'home' ? PITCH.right : PITCH.left;
-  const dxGoal = targetGoalX - shooter.x;
-  const cosA = Math.cos(aimAngle);
-  let isOnTarget = false;
-  if (dxGoal * cosA > 20) {
-    const projectedY = shooter.y + (dxGoal / cosA) * Math.sin(aimAngle);
-    const halfMouth = PITCH.goalWidth * 0.5 - 4;
-    if (Math.abs(projectedY - PITCH.centerY) <= halfMouth && clampedCharge < 0.94) {
-      state.stats[shooter.team].shotsOnTarget += 1;
-      isOnTarget = true;
-    }
-  }
-
+  // Record shot attempt & realistic Expected Goals (onTarget is confirmed on real saves, goals, or woodwork!)
   const speedKmh = Math.round(58 + (speed / PHYSICS.maxBallSpeed) * 66);
   const xg = computeShotXG(shooter, state, clampedCharge);
-  recordShotAnalytics(state, shooter, xg, isOnTarget, speedKmh);
+  recordShotAnalytics(state, shooter, xg, false, speedKmh);
 
   ball.x = shooter.x + Math.cos(aimAngle) * (shooter.radius + ball.radius + 3);
   ball.y = shooter.y + Math.sin(aimAngle) * (shooter.radius + ball.radius + 3);
@@ -304,6 +293,7 @@ export function executeShot(state, shooter, aimAngle, chargeRatio, callbacks = {
       '#241914'
     );
     triggerPhotographerFlashes(state, 3, shooter.team === 'home' ? 'right' : 'left');
+    if (callbacks.onPowerShot) callbacks.onPowerShot(shooter, speedKmh);
   }
   if (callbacks.onKick) callbacks.onKick(0.7 + clampedCharge * 0.3);
 }
@@ -331,11 +321,24 @@ export function performTackle(state, tackler, isSlide, callbacks = {}) {
   }
   if (callbacks.onTackle) callbacks.onTackle(isSlide);
 
-  // Check immediate dispossession of nearby ball carrier
+  // Check immediate dispossession of nearby ball carrier (plus foul/yellow-card detection on reckless slide from behind!)
   const carrier = getPlayerById(state, state.carrierId);
   if (carrier && carrier.team !== tackler.team) {
     const reach = isSlide ? PHYSICS.tackleReach + 12 : PHYSICS.tackleReach;
-    if (Math.hypot(carrier.x - tackler.x, carrier.y - tackler.y) <= reach) {
+    const distCarrier = Math.hypot(carrier.x - tackler.x, carrier.y - tackler.y);
+    if (distCarrier <= reach) {
+      if (isSlide && distCarrier > 12) {
+        const toCarrierX = (carrier.x - tackler.x) / distCarrier;
+        const toCarrierY = (carrier.y - tackler.y) / distCarrier;
+        const fromBehindDot = toCarrierX * Math.cos(carrier.facing) + toCarrierY * Math.sin(carrier.facing);
+        if (fromBehindDot > 0.76) {
+          tackler.yellowCards = (tackler.yellowCards ?? 0) + 1;
+          if (state.yellowCards) state.yellowCards[tackler.team] += 1;
+          spawnComicPopup(state, 'YELLOW CARD!', tackler.x, tackler.y - 12, '#facc15', '#241914');
+          if (callbacks.onFoul) callbacks.onFoul(tackler, carrier);
+          return false;
+        }
+      }
       carrier.stunTimer = 0.58;
       carrier.pickupCooldown = 0.62;
       state.carrierId = tackler.id;

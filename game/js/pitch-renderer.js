@@ -916,9 +916,9 @@ export function createPitchRenderer() {
     ctx.lineTo(fB0.sx, fB0.sy);
     ctx.stroke();
 
-    // 3D perspective net mesh with live impact bulge!
-    ctx.strokeStyle = 'rgba(255, 253, 248, 0.74)';
-    ctx.lineWidth = 1.35;
+    // 3D perspective net mesh with live impact bulge (crisp & slightly translucent so diving keepers pop cleanly!)
+    ctx.strokeStyle = 'rgba(255, 253, 248, 0.56)';
+    ctx.lineWidth = 1.25;
     const rows = 9;
     for (let r = 0; r <= rows; r += 1) {
       const frac = r / rows;
@@ -1129,19 +1129,39 @@ export function createPitchRenderer() {
       }
     }
 
-    // 4. Touchline Photographer Camera Flashes!
+    // 4. Crisp Hand-Inked 4-Point Comic Star Photographer Camera Flashes (never blurry blobs!)
     for (let i = 0; i < weather.cameraFlashes.length; i += 1) {
       const fl = weather.cameraFlashes[i];
       const pt = projectPoint(fl.x, fl.y, 8);
-      const a = Math.max(0, fl.life / fl.maxLife);
-      const grad = ctx.createRadialGradient(pt.sx, pt.sy, 2, pt.sx, pt.sy, fl.radius * (1.2 - a * 0.3));
-      grad.addColorStop(0, `rgba(255, 255, 255, ${(a * 0.95).toFixed(2)})`);
-      grad.addColorStop(0.45, `rgba(255, 246, 200, ${(a * 0.55).toFixed(2)})`);
-      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = grad;
+      const a = Math.max(0, Math.min(1, fl.life / fl.maxLife));
+      const spikeR = fl.radius * (0.7 + a * 0.55);
+      const innerR = spikeR * 0.24;
+
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(pt.sx, pt.sy);
+      ctx.fillStyle = '#fffdf8';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(pt.sx, pt.sy, fl.radius * 1.4, 0, Math.PI * 2);
+      for (let k = 0; k < 8; k += 1) {
+        const rad = k % 2 === 0 ? spikeR : innerR;
+        const ang = (k * Math.PI) / 4;
+        const x = Math.cos(ang) * rad;
+        const y = Math.sin(ang) * rad;
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+
+      // Warm golden lens sparkle core
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(0, 0, innerR * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // 5. Instant Replay 0.45x Broadcast Frame Overlay

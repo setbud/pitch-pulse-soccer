@@ -135,33 +135,64 @@ export function stageShotScene(shotName, seed = 7) {
 
   for (let step = 0; step < maxSteps; step += 1) {
     const inp = buildAutopilotInput(state, chargeState, rng);
-    stepMatchSimulation(state, dt, inp, rng, {});
+    stepMatchSimulation(state, dt, inp, rng, {
+      onPass(passer, receiver) {
+        state.commentary = {
+          text: `Crisp triangle! #${passer.num} ${passer.name} links up with ${receiver.name} in space.`,
+          mood: 'live',
+          updatedAt: state.simTime,
+        };
+      },
+      onPowerShot(shooter, speedKmh) {
+        state.commentary = {
+          text: `${shooter.name} unleashes a ${speedKmh} km/h curler toward the top corner!`,
+          mood: 'hype',
+          updatedAt: state.simTime,
+        };
+      },
+      onGoal(scoringTeam, goalEvent) {
+        const scorer = goalEvent ? `#${goalEvent.scorerNum} ${goalEvent.scorerName}` : 'VANCE';
+        const spd = goalEvent?.speedKmh ?? 118;
+        state.commentary = {
+          text: `TOP BINS!! ${scorer} rifles it home at ${spd} km/h! The stands erupt!`,
+          mood: 'goal',
+          updatedAt: state.simTime,
+        };
+      },
+    });
 
     if (shotName === 'match') {
-      // Crisp 2.5D Golden Hour open-play buildup with unobstructed carrier, clear ball, chalk pass-triangle & live score!
+      // Crisp 2.5D Golden Hour open-play buildup with wide-open carrier, zero overlapping players, clear ball & chalk pass-triangle!
       const carrier = getPlayerById(state, state.carrierId);
       let clearSpace = false;
       if (carrier) {
-        let minOpp = Infinity;
+        let minAny = Infinity;
         for (let i = 0; i < state.players.length; i += 1) {
-          const opp = state.players[i];
-          if (opp.team === carrier.team) continue;
-          const d = Math.hypot(opp.x - carrier.x, opp.y - carrier.y);
-          if (d < minOpp) minOpp = d;
+          const other = state.players[i];
+          if (other.id === carrier.id) continue;
+          const d = Math.hypot(other.x - carrier.x, other.y - carrier.y);
+          if (d < minAny) minAny = d;
         }
-        clearSpace = minOpp > 48;
+        clearSpace = minAny > 58;
       }
       if (
-        step > 60 * 16 &&
+        step > 60 * 14 &&
         state.phase === 'playing' &&
         !state.banner.visible &&
         state.possessionTeam === 'home' &&
         clearSpace &&
         state.passTriangle !== null &&
         state.passTriangle.secondary !== null &&
-        state.ball.x > PITCH.centerX - 40 &&
-        state.ball.x < PITCH.right - 220
+        state.ball.x > PITCH.centerX - 80 &&
+        state.ball.x < PITCH.right - 210
       ) {
+        if (!state.commentary || state.commentary.updatedAt === 0) {
+          state.commentary = {
+            text: `Inked Cup Final: Crimson Bay building a crisp passing triangle!`,
+            mood: 'live',
+            updatedAt: state.simTime,
+          };
+        }
         captured = true;
         break;
       }

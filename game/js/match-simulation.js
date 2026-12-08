@@ -18,6 +18,7 @@ import { computePassTriangle, predictShotArc } from './tactics-engine.js';
 import { updateWeatherEffects } from './weather-lighting.js';
 import { beginInstantReplay, captureReplayFrame, stepInstantReplay } from './replay-recorder.js';
 import { startPenaltyShootout, stepPenaltyShootout } from './penalty-shootout.js';
+import { markLatestShotOnTarget } from './match-analytics.js';
 import {
   getActivePlayer,
   getPlayerById,
@@ -201,15 +202,36 @@ export function stepMatchSimulation(state, dt, inputState, rng, callbacks = {}) 
   }
 
   if (state.phase === 'playing') {
-    stepHumanPlayer(state, dt, inputState, callbacks);
-    updateOutfieldAI(state, dt, rng, callbacks);
-    updateGoalkeeperAI(state, dt, callbacks);
+    const wrappedCallbacks = {
+      ...callbacks,
+      onFoul(offender, victim) {
+        const takingTeam = victim.team;
+        const ownPenX = offender.team === 'home' ? PITCH.left + PITCH.penaltyBoxWidth : PITCH.right - PITCH.penaltyBoxWidth;
+        const inPenX = offender.team === 'home' ? victim.x <= ownPenX : victim.x >= ownPenX;
+        const inPenY = Math.abs(victim.y - PITCH.centerY) <= PITCH.penaltyBoxHeight * 0.5;
+        const isPenalty = inPenX && inPenY;
+        const spotX = isPenalty
+          ? takingTeam === 'home'
+            ? PITCH.right - PITCH.penaltySpotOffset
+            : PITCH.left + PITCH.penaltySpotOffset
+          : victim.x;
+        const spotY = isPenalty ? PITCH.centerY : victim.y;
+        beginSetPiece(state, isPenalty ? 'penalty_kick' : 'free_kick', spotX, spotY, takingTeam, callbacks);
+        if (callbacks.onFoul) callbacks.onFoul(offender, true, isPenalty);
+      },
+    };
+    stepHumanPlayer(state, dt, inputState, wrappedCallbacks);
+    updateOutfieldAI(state, dt, rng, wrappedCallbacks);
+    updateGoalkeeperAI(state, dt, wrappedCallbacks);
     resolvePlayerCollisions(state);
-    updateBallControlAndDribble(state, dt, callbacks);
+    updateBallControlAndDribble(state, dt, wrappedCallbacks);
   }
 
   updateBallPhysics(state, dt, {
     onPostHit(intensity) {
+      if (state.ball.isShot && state.ball.shotTeam) {
+        markLatestShotOnTarget(state, state.ball.shotTeam);
+      }
       state.cameraShake = Math.max(state.cameraShake, 5.5);
       state.crowdExcitement = Math.min(0.95, state.crowdExcitement + 0.3);
       spawnComicPopup(state, 'CLANG!', state.ball.x, state.ball.y, '#fb7185', '#ffffff');
@@ -220,7 +242,8 @@ export function stepMatchSimulation(state, dt, inputState, rng, callbacks = {}) 
     },
     onGoal(scoringTeam) {
       recordGoalEvent(state, scoringTeam, rng);
-      if (callbacks.onGoal) callbacks.onGoal(scoringTeam);
+      const latestGoal = state.goals[state.goals.length - 1];
+      if (callbacks.onGoal) callbacks.onGoal(scoringTeam, latestGoal);
     },
     onOutOfBounds(kind, spotX, spotY, takingTeam) {
       beginSetPiece(state, kind, spotX, spotY, takingTeam, callbacks);

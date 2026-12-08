@@ -67,9 +67,13 @@ export function createHudController(callbacks = {}) {
     staminaBar: document.getElementById('hud-stamina-bar'),
     powerBar: document.getElementById('hud-power-bar'),
     btnMute: document.getElementById('btn-mute'),
+    btnVoice: document.getElementById('btn-voice'),
+    btnFullscreen: document.getElementById('btn-fullscreen'),
     btnMenuMute: document.getElementById('btn-menu-mute'),
     btnRestart: document.getElementById('btn-restart'),
     btnPause: document.getElementById('btn-pause'),
+    commentaryBox: document.getElementById('hud-commentary'),
+    commentaryText: document.getElementById('hud-commentary-text'),
     dialogSetup: document.getElementById('dialog-setup'),
     dialogPause: document.getElementById('dialog-pause'),
     dialogFulltime: document.getElementById('dialog-fulltime'),
@@ -280,6 +284,18 @@ export function createHudController(callbacks = {}) {
   els.btnMute.addEventListener('click', () => {
     if (callbacks.onToggleMute) callbacks.onToggleMute();
   });
+
+  if (els.btnVoice) {
+    els.btnVoice.addEventListener('click', () => {
+      if (callbacks.onToggleVoice) callbacks.onToggleVoice();
+    });
+  }
+
+  if (els.btnFullscreen) {
+    els.btnFullscreen.addEventListener('click', () => {
+      if (callbacks.onToggleFullscreen) callbacks.onToggleFullscreen();
+    });
+  }
 
   els.btnResume.addEventListener('click', () => {
     if (els.dialogPause.open) els.dialogPause.close();
@@ -555,6 +571,11 @@ export function createHudController(callbacks = {}) {
       els.banner.hidden = true;
     }
 
+    if (state.commentary && els.commentaryText && els.commentaryBox) {
+      els.commentaryText.textContent = state.commentary.text;
+      els.commentaryBox.dataset.mood = state.commentary.mood || 'live';
+    }
+
     const active = getActivePlayer(state);
     if (active) {
       els.playerNum.textContent = String(active.num);
@@ -581,6 +602,24 @@ export function createHudController(callbacks = {}) {
     if (slash) slash.hidden = !isMuted;
   }
 
+  function setVoiceVisual(enabled) {
+    if (!els.btnVoice) return;
+    els.btnVoice.classList.toggle('is-muted', !enabled);
+    els.btnVoice.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    const slash = document.getElementById('icon-voice-slash');
+    if (slash) slash.hidden = Boolean(enabled);
+  }
+
+  function setFullscreenVisual(isFs) {
+    if (!els.btnFullscreen) return;
+    els.btnFullscreen.setAttribute('aria-pressed', isFs ? 'true' : 'false');
+    els.btnFullscreen.setAttribute('aria-label', isFs ? 'Exit fullscreen' : 'Enter fullscreen');
+    const enterIcon = document.getElementById('icon-fs-enter');
+    const exitIcon = document.getElementById('icon-fs-exit');
+    if (enterIcon) enterIcon.hidden = Boolean(isFs);
+    if (exitIcon) exitIcon.hidden = !isFs;
+  }
+
   syncTeamBranding();
 
   return {
@@ -591,6 +630,8 @@ export function createHudController(callbacks = {}) {
     openFulltimeDialog,
     closeAllDialogs,
     setMutedVisual,
+    setVoiceVisual,
+    setFullscreenVisual,
     getSelectedOptions,
   };
 }

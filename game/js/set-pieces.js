@@ -3,7 +3,7 @@
 import { PITCH, TEAMS } from './config.js';
 import { resetBallToSpot } from './ball-physics.js';
 import { getPlayerById, getTeamGoalkeeper, showBanner } from './match-state.js';
-import { executePass, placePlayersForKickoff } from './player-physics.js';
+import { executePass, executeShot, placePlayersForKickoff } from './player-physics.js';
 import { findBestPassTarget } from './player-ai.js';
 
 export function startKickoff(state, teamKey, callbacks = {}) {
@@ -90,10 +90,19 @@ export function beginSetPiece(state, kind, spotX, spotY, takingTeam, callbacks =
     throw_in: 'THROW-IN',
     goal_kick: 'GOAL KICK',
     corner_kick: 'CORNER KICK',
+    free_kick: 'FREE KICK',
+    penalty_kick: 'PENALTY KICK',
   };
   const label = labels[kind] ?? 'RESTART';
   state.statusPill = `${label} · ${TEAMS[takingTeam].code}`;
-  showBanner(state, label, TEAMS[takingTeam].name, 'GET INTO POSITION', takingTeam, 0.95);
+  showBanner(
+    state,
+    label,
+    TEAMS[takingTeam].name,
+    kind === 'penalty_kick' ? 'YELLOW CARD · SPOT KICK!' : kind === 'free_kick' ? 'YELLOW CARD · DIRECT FREE KICK' : 'GET INTO POSITION',
+    takingTeam,
+    1.15
+  );
 
   state.setPiece = {
     kind,
@@ -152,12 +161,18 @@ export function updateSetPieceAndRestarts(state, dt, inputState, callbacks = {})
     state.phase = 'playing';
     state.statusPill = '';
     if (taker) {
-      const target = findBestPassTarget(taker, state, null);
-      const aimAngle = target
-        ? Math.atan2(target.y - taker.y, target.x - taker.x)
-        : Math.atan2(PITCH.centerY - taker.y, PITCH.centerX - taker.x);
-      const isLofted = sp.kind === 'corner_kick' || sp.kind === 'goal_kick';
-      executePass(state, taker, aimAngle, target, isLofted, callbacks);
+      if (sp.kind === 'penalty_kick' || sp.kind === 'free_kick') {
+        const goalX = sp.takingTeam === 'home' ? PITCH.right : PITCH.left;
+        const aimAngle = Math.atan2(PITCH.centerY - 36 - taker.y, goalX - taker.x);
+        executeShot(state, taker, aimAngle, sp.kind === 'penalty_kick' ? 0.72 : 0.64, callbacks);
+      } else {
+        const target = findBestPassTarget(taker, state, null);
+        const aimAngle = target
+          ? Math.atan2(target.y - taker.y, target.x - taker.x)
+          : Math.atan2(PITCH.centerY - taker.y, PITCH.centerX - taker.x);
+        const isLofted = sp.kind === 'corner_kick' || sp.kind === 'goal_kick';
+        executePass(state, taker, aimAngle, target, isLofted, callbacks);
+      }
     }
     state.setPiece = null;
   }

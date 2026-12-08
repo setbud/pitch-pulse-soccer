@@ -66,6 +66,13 @@ body {
   touch-action: none;
 }
 
+:fullscreen .stadium-stage,
+:-webkit-full-screen .stadium-stage {
+  width: 100vw;
+  height: 100vh;
+  padding-top: 0;
+}
+
 #pitch-canvas {
   width: min(100%, calc(100dvh * 16 / 9));
   height: min(100dvh, calc(100vw * 9 / 16));
@@ -74,6 +81,81 @@ body {
   box-shadow: 0 22px 54px rgba(36, 25, 20, 0.35);
   cursor: crosshair;
   touch-action: none;
+}
+
+/* Live Broadcast Commentator Desk Ticker (Top-Left Sky Bay) */
+.hud-commentary {
+  position: absolute;
+  top: 10px;
+  left: 152px;
+  width: 272px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 6px;
+  background: rgba(250, 244, 230, 0.96);
+  border: 2.5px solid var(--ink-line);
+  border-radius: var(--radius-md);
+  box-shadow: 3px 3px 0 var(--ink-line);
+  pointer-events: none;
+  z-index: 11;
+}
+
+.hud-commentary[data-mood="goal"] {
+  background: #fef08a;
+}
+
+.hud-commentary[data-mood="card"] {
+  background: #fde047;
+}
+
+.hud-commentary[data-mood="hype"] {
+  background: #fff3d6;
+}
+
+.comm-avatar {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.comm-live-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e63946;
+  border: 1.5px solid var(--ink-line);
+}
+
+.comm-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.comm-label {
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: var(--team-home);
+  line-height: 1.1;
+}
+
+.comm-text {
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--ink-line);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* Hand-Inked Comic Broadcast Scoreboard */
@@ -1285,23 +1367,24 @@ dialog.match-dialog::backdrop {
   will-change: transform;
 }
 
+.touch-stick-zone.is-sprinting {
+  border-color: var(--championship-gold);
+  box-shadow: 0 0 0 3px var(--ink-line), 4px 4px 0 var(--ink-line);
+}
+
 .touch-cluster {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  grid-template-rows: auto auto;
-  gap: 10px;
-  align-items: center;
-  justify-items: center;
+  position: relative;
+  width: 158px;
+  height: 126px;
 }
 
 .touch-btn {
-  min-width: 50px;
-  min-height: 50px;
+  position: absolute;
   border-radius: 50%;
   border: 3px solid var(--ink-line);
   box-shadow: 3px 3px 0 var(--ink-line);
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.04em;
   color: var(--ink-line);
@@ -1311,7 +1394,7 @@ dialog.match-dialog::backdrop {
   cursor: pointer;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 100ms ease-out;
+  transition: transform 100ms ease-out, background-color 140ms ease-out;
 }
 
 .touch-btn.is-pressed,
@@ -1319,42 +1402,46 @@ dialog.match-dialog::backdrop {
   transform: scale(0.92) translate(1px, 1px);
 }
 
+/* Ergonomic 3-button thumb arc: SHOOT/TACKLE bottom-right, PASS/SWP bottom-left, LOB/PRESS upper-right */
 .touch-btn--shoot {
-  width: 66px;
-  height: 66px;
-  font-size: 12px;
+  right: 0;
+  bottom: 0;
+  width: 74px;
+  height: 74px;
+  font-size: 13px;
   background: var(--team-home);
   color: #fffdf8;
 }
 
 .touch-btn--pass {
-  width: 58px;
-  height: 58px;
+  left: 8px;
+  bottom: 8px;
+  width: 64px;
+  height: 64px;
+  font-size: 12px;
   background: var(--championship-gold);
 }
 
-.touch-btn--tackle {
-  width: 54px;
-  height: 54px;
-  background: var(--paper-cream);
-}
-
-.touch-btn--lob {
-  width: 48px;
-  height: 48px;
+.touch-btn--aux {
+  right: 20px;
+  top: 0;
+  width: 52px;
+  height: 52px;
+  font-size: 11px;
   background: #dbeafe;
 }
 
-.touch-btn--sprint {
-  width: 48px;
-  height: 48px;
-  background: #dcfce7;
+.touch-cluster[data-mode="defense"] .touch-btn--shoot {
+  background: #f97316;
+  color: #fffdf8;
 }
 
-.touch-btn--switch {
-  width: 46px;
-  height: 46px;
-  background: #f2e7d0;
+.touch-cluster[data-mode="defense"] .touch-btn--pass {
+  background: var(--paper-cream);
+}
+
+.touch-cluster[data-mode="defense"] .touch-btn--aux {
+  background: #dcfce7;
 }
 
 /* Activate touch gamepad on touch devices or narrow screens */
@@ -1378,6 +1465,11 @@ body.is-touch .hud-controls {
 
 /* Portrait phone layout: scoreboard on top, pitch cleanly above dedicated lower thumb zone */
 @media (max-width: 900px) and (orientation: portrait) {
+  .hud-commentary,
+  .hud-telemetry {
+    display: none;
+  }
+
   .stadium-stage {
     display: flex;
     flex-direction: column;
@@ -1387,7 +1479,14 @@ body.is-touch .hud-controls {
     overflow: hidden;
   }
 
-  #pitch-canvas {
+  :fullscreen .stadium-stage,
+:-webkit-full-screen .stadium-stage {
+  width: 100vw;
+  height: 100vh;
+  padding-top: 0;
+}
+
+#pitch-canvas {
     width: 100%;
     max-width: 100%;
     height: auto;
@@ -1472,35 +1571,26 @@ body.is-touch .hud-controls {
   }
 
   .touch-cluster {
-    gap: 8px;
+    width: 146px;
+    height: 118px;
   }
 
   .touch-btn--shoot {
-    width: 60px;
-    height: 60px;
-    font-size: 11px;
+    width: 68px;
+    height: 68px;
+    font-size: 12px;
   }
 
   .touch-btn--pass {
-    width: 54px;
-    height: 54px;
-    font-size: 10.5px;
+    width: 60px;
+    height: 60px;
+    font-size: 11.5px;
   }
 
-  .touch-btn--tackle {
+  .touch-btn--aux {
     width: 48px;
     height: 48px;
-    font-size: 10px;
-  }
-
-  .touch-btn--lob,
-  .touch-btn--sprint,
-  .touch-btn--switch {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-    font-size: 10px;
+    font-size: 10.5px;
   }
 
   .hud-banner {
@@ -1519,29 +1609,41 @@ body.is-touch .hud-controls {
 
 /* Compact phone landscape layout */
 @media (max-height: 520px) and (orientation: landscape) {
+  .hud-commentary,
+  .hud-telemetry {
+    display: none;
+  }
+
   .hud-scoreboard {
-    top: calc(6px + env(safe-area-inset-top));
-    transform: translateX(-50%) scale(0.76);
+    top: calc(4px + env(safe-area-inset-top));
+    transform: translateX(-50%) scale(0.74);
     transform-origin: top center;
+  }
+
+  .status-pill {
+    top: 48px;
+    font-size: 9.5px;
   }
 
   .hud-toolbar {
     top: calc(6px + env(safe-area-inset-top));
-    right: calc(10px + env(safe-area-inset-right));
-    gap: 6px;
+    right: calc(8px + env(safe-area-inset-right));
+    gap: 5px;
   }
 
   .icon-btn {
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
   }
 
   .hud-player {
-    top: calc(8px + env(safe-area-inset-top));
+    top: calc(6px + env(safe-area-inset-top));
     bottom: auto;
-    left: calc(10px + env(safe-area-inset-left));
-    width: 158px;
-    padding: 4px 8px;
+    left: calc(8px + env(safe-area-inset-left));
+    width: 144px;
+    padding: 4px 7px;
+    transform: scale(0.9);
+    transform-origin: top left;
   }
 
   .touch-stick-zone {
@@ -1556,28 +1658,26 @@ body.is-touch .hud-controls {
   }
 
   .touch-cluster {
-    gap: 7px;
-    opacity: 0.9;
+    width: 142px;
+    height: 112px;
+    opacity: 0.92;
   }
 
   .touch-btn--shoot {
-    width: 58px;
-    height: 58px;
+    width: 64px;
+    height: 64px;
+    font-size: 11.5px;
   }
 
   .touch-btn--pass {
-    width: 50px;
-    height: 50px;
+    width: 56px;
+    height: 56px;
+    font-size: 11px;
   }
 
-  .touch-btn--tackle,
-  .touch-btn--lob,
-  .touch-btn--sprint,
-  .touch-btn--switch {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
+  .touch-btn--aux {
+    width: 46px;
+    height: 46px;
     font-size: 10px;
   }
 
@@ -1631,7 +1731,8 @@ body.is-touch .hud-controls {
     grid-template-columns: 1fr;
   }
 
-  .hud-telemetry {
+  .hud-telemetry,
+  .hud-commentary {
     display: none;
   }
 

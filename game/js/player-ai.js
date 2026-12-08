@@ -3,7 +3,7 @@
 import { DIFFICULTY_PROFILES, PITCH, TEAMS } from './config.js';
 import { getPlayerById } from './match-state.js';
 import { executePass, executeShot, performTackle, updatePlayerLocomotion } from './player-physics.js';
-import { getTeamMentality } from './tactics-engine.js';
+import { applyFormationAnchors, getTeamMentality, MENTALITIES } from './tactics-engine.js';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -131,8 +131,33 @@ function steerTowardPoint(player, tx, ty, wantsSprint, dt, hasBall, speedScale =
   updatePlayerLocomotion(player, dx / dist, dy / dist, sprint, dt, hasBall, speedScale);
 }
 
+function updateAdaptiveCpuManager(state, callbacks) {
+  if (!state.tactics || !state.clock) return;
+  const progress = state.clock.elapsedSec / Math.max(1, state.clock.durationSec);
+  const diff = state.score.away - state.score.home;
+  let desiredMentality = 'balanced';
+  let desiredFormation = '2-2-1';
+
+  if (progress > 0.62 && diff < 0) {
+    desiredMentality = 'attack';
+    desiredFormation = '1-2-2';
+  } else if (progress > 0.72 && diff > 0) {
+    desiredMentality = 'defend';
+    desiredFormation = '3-1-1';
+  }
+
+  if (state.tactics.awayMentality !== desiredMentality) {
+    state.tactics.awayMentality = desiredMentality;
+    applyFormationAnchors(state, 'away', desiredFormation);
+    if (callbacks.onCpuTacticsShift) {
+      callbacks.onCpuTacticsShift('away', MENTALITIES[desiredMentality].label);
+    }
+  }
+}
+
 export function updateOutfieldAI(state, dt, rng, callbacks = {}) {
   if (state.phase !== 'playing') return;
+  updateAdaptiveCpuManager(state, callbacks);
 
   const profile = DIFFICULTY_PROFILES[state.difficulty] ?? DIFFICULTY_PROFILES.pro;
   const awayRoles = assignTeamPressRoles(state, 'away');
@@ -194,27 +219,37 @@ export function updateOutfieldAI(state, dt, rng, callbacks = {}) {
       continue;
     }
 
-    // 4. Away team defending / pressing (structured: 1 presser + 1 shadow cover + 3 zone markers)
+    // 4. Away team defending / pressing (structured: 1 active presser closing directly onto ball + 1 cover + 3 markers)
     if (p.id === awayRoles.primaryPresserId) {
-      const pressTargetX = carrier ? carrier.x + (PITCH.right - carrier.x) * 0.06 : ball.x;
-      const pressTargetY = carrier ? carrier.y : ball.y;
-      steerTowardPoint(p, pressTargetX, pressTargetY, true, dt, false, speedScale);
+      const carrierSpeed = carrier ? Math.hypot(carrier.vx, carrier.vy) : 0;
+      const leadDist = carrier && carrierSpeed > 35 ? 10 : 0;
+      const pressTargetX = carrier ? carrier.x + Math.cos(carrier.facing) * leadDist : ball.x;
+      const pressTargetY = carrier ? carrier.y + Math.sin(carrier.facing) * leadDist : ball.y;
+      const distToCarrier = carrier ? Math.hypot(carrier.x - p.x, carrier.y - p.y) : Math.hypot(ball.x - p.x, ball.y - p.y);
+      steerTowardPoint(p, pressTargetX, pressTargetY, distToCarrier > 36, dt, false, speedScale);
 
       if (
         carrier &&
         carrier.team === 'home' &&
-        Math.hypot(carrier.x - p.x, carrier.y - p.y) < 34 &&
+        distToCarrier < 38 &&
         p.tackleCooldown <= 0 &&
-        rng.next() < dt * (2.6 * profile.aiPressAggression)
+        rng.next() < dt * ((carrierSpeed < 30 ? 7.5 : 4.2) * profile.aiPressAggression)
       ) {
         performTackle(state, p, false, callbacks);
       }
     } else if (p.id === awayRoles.supportCoverId && state.possessionTeam === 'home') {
-      // Shadow passing lane between ball and own goal
-      const anchor = computeFormationTarget(p, state);
-      const coverX = anchor.x * 0.55 + (ball.x + 110) * 0.45;
-      const coverY = anchor.y * 0.6 + ball.y * 0.4;
-      steerTowardPoint(p, coverX, coverY, false, dt, false, speedScale);
+      // Shadow passing lane — and squeeze in to double-team if carrier stalls!
+      const carrierSpeed = carrier ? Math.hypot(carrier.vx, carrier.vy) : 100;
+      if (carrier && carrierSpeed < 25) {
+        const squeezeX = carrier.x + 28;
+        const squeezeY = carrier.y + (p.y < carrier.y ? -22 : 22);
+        steerTowardPoint(p, squeezeX, squeezeY, true, dt, false, speedScale * 0.96);
+      } else {
+        const anchor = computeFormationTarget(p, state);
+        const coverX = anchor.x * 0.55 + (ball.x + 110) * 0.45;
+        const coverY = anchor.y * 0.6 + ball.y * 0.4;
+        steerTowardPoint(p, coverX, coverY, false, dt, false, speedScale);
+      }
     } else {
       const anchor = computeFormationTarget(p, state);
       steerTowardPoint(p, anchor.x, anchor.y, false, dt, false, speedScale);

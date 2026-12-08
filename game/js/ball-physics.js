@@ -131,18 +131,18 @@ export function updateBallPhysics(state, dt, callbacks = {}) {
   ball.y += ball.vy * dt;
   ball.z += ball.vz * dt;
 
-  // Vertical gravity and turf bounce
+  // Vertical gravity and turf bounce (always clamp z >= 0 even when a steep falling shot crosses 0 in one tick!)
   if (ball.z > 0 || ball.vz > 0) {
     ball.vz -= PHYSICS.gravityZ * dt;
-    if (ball.z <= 0) {
-      ball.z = 0;
-      if (Math.abs(ball.vz) > 48) {
-        ball.vz = -ball.vz * PHYSICS.ballBounceRestitution;
-        ball.impactSquash = Math.min(0.28, Math.abs(ball.vz) / 620);
-        if (callbacks.onBounce) callbacks.onBounce(ball.vz);
-      } else {
-        ball.vz = 0;
-      }
+  }
+  if (ball.z <= 0) {
+    ball.z = 0;
+    if (ball.vz < -48) {
+      ball.vz = -ball.vz * PHYSICS.ballBounceRestitution;
+      ball.impactSquash = Math.min(0.28, Math.abs(ball.vz) / 620);
+      if (callbacks.onBounce) callbacks.onBounce(ball.vz);
+    } else if (ball.vz < 0) {
+      ball.vz = 0;
     }
   }
 

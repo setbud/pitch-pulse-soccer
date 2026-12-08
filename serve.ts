@@ -1,5 +1,5 @@
 // Local static HTTP server for game/ (Node 22, standard library only).
-// Usage: node serve.ts [--port 8080]
+// Usage: node serve.ts [--port 4321] [--host 127.0.0.1]
 
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -29,7 +29,14 @@ function parsePort(argv: string[]): number {
   return Number.isInteger(candidate) && candidate > 0 && candidate < 65536 ? candidate : 4321;
 }
 
+function parseHost(argv: string[]): string {
+  const flagIndex = argv.indexOf('--host');
+  if (flagIndex === -1 || !argv[flagIndex + 1]) return '127.0.0.1';
+  return argv[flagIndex + 1];
+}
+
 const port = parsePort(process.argv.slice(2));
+const host = parseHost(process.argv.slice(2));
 
 createServer((req, res) => {
   const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
@@ -62,6 +69,6 @@ createServer((req, res) => {
     'cache-control': 'no-store',
   });
   createReadStream(targetFile).pipe(res);
-}).listen(port, '127.0.0.1', () => {
-  console.log(`Pitch Pulse serving game/ at http://127.0.0.1:${port}`);
+}).listen(port, host, () => {
+  console.log(`Pitch Pulse serving game/ at http://${host}:${port}`);
 });

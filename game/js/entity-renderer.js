@@ -20,10 +20,10 @@ export function renderTacticalOverlays(ctx, state) {
     const p1 = projectPoint(tri.primary.x, tri.primary.y, 0);
 
     ctx.save();
-    // Secondary chalk triangle connecting carrier -> primary -> secondary
+    // Secondary chalk triangle connecting carrier -> primary -> secondary (crisp hand-drawn chalk!)
     if (tri.secondary) {
       const p2 = projectPoint(tri.secondary.x, tri.secondary.y, 0);
-      ctx.fillStyle = 'rgba(255, 248, 210, 0.08)';
+      ctx.fillStyle = 'rgba(255, 248, 210, 0.12)';
       ctx.beginPath();
       ctx.moveTo(pC.sx, pC.sy);
       ctx.lineTo(p1.sx, p1.sy);
@@ -31,9 +31,17 @@ export function renderTacticalOverlays(ctx, state) {
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255, 253, 248, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 7]);
+      ctx.strokeStyle = 'rgba(36, 25, 20, 0.36)';
+      ctx.lineWidth = 4.2;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(pC.sx, pC.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 253, 248, 0.84)';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(pC.sx, pC.sy);
       ctx.lineTo(p2.sx, p2.sy);
@@ -42,10 +50,13 @@ export function renderTacticalOverlays(ctx, state) {
 
       // Secondary open ring
       ctx.setLineDash([]);
-      ctx.strokeStyle = 'rgba(255, 253, 248, 0.65)';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.ellipse(p2.sx, p2.sy + 1, 15 * p2.scale, 9 * p2.scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(p2.sx, p2.sy + 1, 16 * p2.scale, 9.5 * p2.scale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 253, 248, 0.9)';
+      ctx.lineWidth = 2.2;
       ctx.stroke();
     }
 
@@ -380,7 +391,7 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   const shortsColor = isGK ? '#241914' : teamKit.shorts;
 
   const proj = projectPoint(p.x, p.y, 0);
-  const s = proj.scale * 1.06;
+  const s = proj.scale * 1.18;
 
   const speed = Math.hypot(p.vx, p.vy);
   const lookX = Math.max(-1, Math.min(1, (state.ball.x - p.x) / 140));
@@ -433,20 +444,30 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   }
 
   if (isDiving) {
-    const diveAngle = p.diveDirY > 0 ? 1.15 : -1.15;
-    const airLift = 12 * Math.sin((p.diveTimer / 0.36) * Math.PI);
+    const diveAngle = p.diveDirY > 0 ? 1.08 : -1.08;
+    const airLift = 13 * Math.sin((p.diveTimer / 0.36) * Math.PI);
 
-    ctx.strokeStyle = CREAM_RIM;
-    ctx.lineWidth = 2.6;
+    // Bold comic speed lines behind outstretched flying goalkeeper
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.4;
     ctx.beginPath();
-    ctx.moveTo(-5, -10 - p.diveDirY * 14);
-    ctx.lineTo(-5, -10 - p.diveDirY * 34);
-    ctx.moveTo(5, -14 - p.diveDirY * 12);
-    ctx.lineTo(5, -14 - p.diveDirY * 30);
+    ctx.moveTo(-6, -12 - p.diveDirY * 14);
+    ctx.lineTo(-6, -12 - p.diveDirY * 36);
+    ctx.moveTo(6, -16 - p.diveDirY * 12);
+    ctx.lineTo(6, -16 - p.diveDirY * 32);
+    ctx.stroke();
+    ctx.strokeStyle = CREAM_RIM;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
     ctx.translate(0, -10 - airLift);
     ctx.rotate(diveAngle);
+
+    // Extra crisp paper-cutout halo behind outstretched diving body & gloves so keeper pops clearly!
+    ctx.fillStyle = CREAM_RIM;
+    ctx.beginPath();
+    ctx.ellipse(0, -32, 16.5, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     const leanX = isSliding ? dirSign * 5 : (p.vx / 260) * 3.2;
     const celebHop = isCelebrating ? Math.abs(Math.sin(state.simTime * 11 + p.index)) * 8 : 0;
@@ -530,19 +551,20 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   ctx.stroke();
 
   if (isGK) {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = isDiving ? '#fef08a' : '#ffffff';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 2.1;
     const gxL = isDiving ? -10 : -13;
     const gyL = isDiving ? -47 : -15;
     const gxR = isDiving ? 10 : 13;
     const gyR = isDiving ? -47 : -15;
+    const gr = isDiving ? 5.6 : 4.5;
     ctx.beginPath();
-    ctx.arc(gxL, gyL, 4.5, 0, Math.PI * 2);
+    ctx.arc(gxL, gyL, gr, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(gxR, gyR, 4.5, 0, Math.PI * 2);
+    ctx.arc(gxR, gyR, gr, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -633,10 +655,11 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
 
 export function renderSoccerBall(ctx, state) {
   const ball = state.ball;
+  const safeZ = Math.max(0, Number.isFinite(ball.z) ? ball.z : 0);
   const groundProj = projectPoint(ball.x, ball.y, 0);
-  const airProj = projectPoint(ball.x, ball.y, ball.z);
-  const scale = airProj.scale * (1 + ball.z * 0.015);
-  const r = ball.radius * scale;
+  const airProj = projectPoint(ball.x, ball.y, safeZ);
+  const scale = Math.max(0.4, airProj.scale * (1 + safeZ * 0.015));
+  const r = Math.max(2.5, (ball.radius || 8.5) * scale);
 
   ctx.save();
 
@@ -681,9 +704,9 @@ export function renderSoccerBall(ctx, state) {
   }
 
   // 2. Separated ground shadow on grass
-  const shadowScale = Math.max(0.48, 1 - ball.z * 0.0065) * groundProj.scale;
-  const shadowAlpha = Math.max(0.24, 0.5 - ball.z * 0.004);
-  const shadowX = groundProj.sx + ball.z * 0.26 + 2;
+  const shadowScale = Math.max(0.48, 1 - safeZ * 0.0065) * groundProj.scale;
+  const shadowAlpha = Math.max(0.24, 0.5 - safeZ * 0.004);
+  const shadowX = groundProj.sx + safeZ * 0.26 + 2;
   const shadowY = groundProj.sy + 4;
   ctx.fillStyle = `rgba(24, 16, 12, ${shadowAlpha.toFixed(2)})`;
   ctx.beginPath();
@@ -691,7 +714,7 @@ export function renderSoccerBall(ctx, state) {
   ctx.fill();
 
   // 3. Elevation dashed cue & cream sticker halo when soaring high
-  if (ball.z > 10) {
+  if (safeZ > 10) {
     ctx.strokeStyle = 'rgba(36, 25, 20, 0.75)';
     ctx.lineWidth = 1.8;
     ctx.setLineDash([4, 4]);
@@ -777,19 +800,26 @@ function drawComicBurstPopup(ctx, pop) {
   ctx.rotate(pop.rot);
   ctx.scale(scale, scale);
 
-  const spikes = 10;
-  const outerR = 32;
-  const innerR = 21;
+  ctx.font = '900 12.5px "Arial Black", "Impact", system-ui, sans-serif';
+  const textW = ctx.measureText(pop.text).width;
+  // Auto-size starburst horizontally to fit any callout text with zero clipping!
+  const outerRx = Math.max(40, textW * 0.68 + 18);
+  const innerRx = outerRx * 0.76;
+  const outerRy = 25;
+  const innerRy = 17;
+
+  const spikes = 12;
   ctx.fillStyle = pop.bgColor;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
   ctx.lineJoin = 'round';
   ctx.beginPath();
   for (let i = 0; i < spikes * 2; i += 1) {
-    const rad = i % 2 === 0 ? outerR : innerR;
+    const rx = i % 2 === 0 ? outerRx : innerRx;
+    const ry = i % 2 === 0 ? outerRy : innerRy;
     const ang = (i * Math.PI) / spikes;
-    const x = Math.cos(ang) * rad * 1.32;
-    const y = Math.sin(ang) * rad * 0.72;
+    const x = Math.cos(ang) * rx;
+    const y = Math.sin(ang) * ry;
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
@@ -797,7 +827,6 @@ function drawComicBurstPopup(ctx, pop) {
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = '900 12.5px "Arial Black", "Impact", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = pop.textColor;
