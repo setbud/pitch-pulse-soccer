@@ -1,8 +1,11 @@
-// Broadcast HUD, 4-club Main Menu team selector, and native modal dialog controller for Pitch Pulse.
+// Broadcast HUD, 4-club Main Menu (Mode/Formation/Atmosphere), live tactical telemetry, and Full-Time xG/Shot-Map/MOTM/Cup controller.
 
 import { CLUB_LIST, CLUBS, TEAMS } from './config.js';
 import { formatClockDisplay } from './match-clock.js';
 import { getActivePlayer } from './match-state.js';
+import { computeManOfTheMatch, renderMotmPortraitCanvas, renderShotMapCanvas } from './match-analytics.js';
+import { formatWindLabel, getAtmospherePreset } from './weather-lighting.js';
+import { getCupStageLabel } from './cup-tournament.js';
 
 function createClubCrestSvg(crest, size = 22) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -48,6 +51,11 @@ export function createHudController(callbacks = {}) {
     half: document.getElementById('hud-half'),
     clock: document.getElementById('hud-clock'),
     statusPill: document.getElementById('hud-status-pill'),
+    cupBadge: document.getElementById('hud-cup-badge'),
+    formationBadge: document.getElementById('hud-formation-badge'),
+    mentalityGroup: document.getElementById('hud-mentality-group'),
+    windBadge: document.getElementById('hud-wind-badge'),
+    atmoBadge: document.getElementById('hud-atmo-badge'),
     banner: document.getElementById('hud-banner'),
     bannerTag: document.getElementById('hud-banner-tag'),
     bannerTitle: document.getElementById('hud-banner-title'),
@@ -65,6 +73,9 @@ export function createHudController(callbacks = {}) {
     dialogSetup: document.getElementById('dialog-setup'),
     dialogPause: document.getElementById('dialog-pause'),
     dialogFulltime: document.getElementById('dialog-fulltime'),
+    setupMode: document.getElementById('setup-mode'),
+    setupFormation: document.getElementById('setup-formation'),
+    setupWeather: document.getElementById('setup-weather'),
     setupDuration: document.getElementById('setup-duration'),
     setupDifficulty: document.getElementById('setup-difficulty'),
     homePrev: document.getElementById('home-prev'),
@@ -83,9 +94,11 @@ export function createHudController(callbacks = {}) {
     btnResume: document.getElementById('btn-resume'),
     btnPauseRestart: document.getElementById('btn-pause-restart'),
     btnPauseSetup: document.getElementById('btn-pause-setup'),
+    btnCupNext: document.getElementById('btn-cup-next'),
     btnPlayAgain: document.getElementById('btn-play-again'),
     btnFtSetup: document.getElementById('btn-ft-setup'),
     ftBadge: document.getElementById('fulltime-badge'),
+    ftTrophyPill: document.getElementById('ft-trophy-pill'),
     ftTitle: document.getElementById('fulltime-title'),
     ftHomeName: document.getElementById('ft-home-name'),
     ftAwayName: document.getElementById('ft-away-name'),
@@ -93,14 +106,24 @@ export function createHudController(callbacks = {}) {
     ftAwayCrest: document.getElementById('ft-away-crest'),
     ftHomeScore: document.getElementById('ft-home-score'),
     ftAwayScore: document.getElementById('ft-away-score'),
+    ftPensNote: document.getElementById('ft-pens-note'),
+    ftMotmCanvas: document.getElementById('ft-motm-canvas'),
+    ftMotmName: document.getElementById('ft-motm-name'),
+    ftMotmSub: document.getElementById('ft-motm-sub'),
+    ftMotmRating: document.getElementById('ft-motm-rating'),
+    ftShotmapCanvas: document.getElementById('ft-shotmap-canvas'),
+    ftCupBracket: document.getElementById('ft-cup-bracket'),
     ftStatsTable: document.getElementById('ft-stats-table'),
     ftGoalTimeline: document.getElementById('ft-goal-timeline'),
   };
 
   let selectedDuration = 180;
   let selectedDifficulty = 'pro';
-  let homeClubIdx = 0; // Crimson Bay
-  let awayClubIdx = 1; // Alba United
+  let selectedMode = 'quick';
+  let selectedFormation = '2-2-1';
+  let selectedWeather = 'golden';
+  let homeClubIdx = 0;
+  let awayClubIdx = 1;
 
   function renderClubRatings(container, club) {
     const color = club.kit.crowdPrimary;
@@ -132,7 +155,6 @@ export function createHudController(callbacks = {}) {
     const homeClub = CLUB_LIST[homeClubIdx] ?? CLUBS.crimson;
     const awayClub = CLUB_LIST[awayClubIdx] ?? CLUBS.alba;
 
-    // Update Main Menu cards
     els.setupHomeCrest.replaceChildren(createClubCrestSvg(homeClub.crest, 34));
     els.setupHomeName.textContent = homeClub.name;
     els.setupHomeStyle.textContent = homeClub.style;
@@ -143,7 +165,6 @@ export function createHudController(callbacks = {}) {
     els.setupAwayStyle.textContent = awayClub.style;
     renderClubRatings(els.setupAwayRatings, awayClub);
 
-    // Update live Scoreboard & active-player accent colors
     els.homeCode.textContent = TEAMS.home.code;
     els.awayCode.textContent = TEAMS.away.code;
     els.homeCrest.replaceChildren(createClubCrestSvg(TEAMS.home.crest, 22));
@@ -166,10 +187,14 @@ export function createHudController(callbacks = {}) {
         awayClubIdx = (awayClubIdx + delta + n) % n;
       }
     }
-    if (callbacks.onTeamsChanged) {
-      callbacks.onTeamsChanged(CLUB_LIST[homeClubIdx].id, CLUB_LIST[awayClubIdx].id);
-    }
+    notifyPreviewChanged();
     syncTeamBranding();
+  }
+
+  function notifyPreviewChanged() {
+    if (callbacks.onPreviewChanged) {
+      callbacks.onPreviewChanged(getSelectedOptions());
+    }
   }
 
   els.homePrev.addEventListener('click', () => cycleClub('home', -1));
@@ -178,6 +203,7 @@ export function createHudController(callbacks = {}) {
   els.awayNext.addEventListener('click', () => cycleClub('away', 1));
 
   function bindSegmented(container, attr, onSelect) {
+    if (!container) return;
     container.addEventListener('click', (event) => {
       const btn = event.target.closest('button');
       if (!btn || !btn.dataset[attr]) return;
@@ -190,6 +216,22 @@ export function createHudController(callbacks = {}) {
     });
   }
 
+  bindSegmented(els.setupMode, 'mode', (val) => {
+    selectedMode = val || 'quick';
+    els.btnKickoff.textContent =
+      selectedMode === 'cup' ? 'START INKED CUP!' : selectedMode === 'shootout' ? 'START SHOOTOUT!' : 'KICK OFF!';
+  });
+
+  bindSegmented(els.setupFormation, 'formation', (val) => {
+    selectedFormation = val || '2-2-1';
+    notifyPreviewChanged();
+  });
+
+  bindSegmented(els.setupWeather, 'weather', (val) => {
+    selectedWeather = val || 'golden';
+    notifyPreviewChanged();
+  });
+
   bindSegmented(els.setupDuration, 'duration', (val) => {
     selectedDuration = Number(val) || 180;
   });
@@ -198,8 +240,19 @@ export function createHudController(callbacks = {}) {
     selectedDifficulty = val || 'pro';
   });
 
+  if (els.mentalityGroup) {
+    els.mentalityGroup.addEventListener('click', (event) => {
+      const btn = event.target.closest('button');
+      if (!btn || !btn.dataset.mentality) return;
+      if (callbacks.onSetMentality) callbacks.onSetMentality(btn.dataset.mentality);
+    });
+  }
+
   function getSelectedOptions() {
     return {
+      matchMode: selectedMode,
+      homeFormation: selectedFormation,
+      weatherMode: selectedWeather,
       durationSec: selectedDuration,
       difficulty: selectedDifficulty,
       homeClubId: CLUB_LIST[homeClubIdx].id,
@@ -248,6 +301,11 @@ export function createHudController(callbacks = {}) {
     openSetupDialog();
   });
 
+  els.btnCupNext.addEventListener('click', () => {
+    if (els.dialogFulltime.open) els.dialogFulltime.close();
+    if (callbacks.onAdvanceCup) callbacks.onAdvanceCup();
+  });
+
   els.btnPlayAgain.addEventListener('click', () => {
     if (els.dialogFulltime.open) els.dialogFulltime.close();
     if (callbacks.onRestartMatch) callbacks.onRestartMatch();
@@ -277,7 +335,7 @@ export function createHudController(callbacks = {}) {
   }
 
   function renderStatRow(label, homeVal, awayVal, homeText, awayText) {
-    const total = Math.max(1, homeVal + awayVal);
+    const total = Math.max(0.01, homeVal + awayVal);
     const homePct = Math.round((homeVal / total) * 100);
     const awayPct = 100 - homePct;
 
@@ -314,7 +372,32 @@ export function createHudController(callbacks = {}) {
     return row;
   }
 
-  function openFulltimeDialog(state) {
+  function renderCupBracketBox(cup) {
+    if (!cup || !cup.active) {
+      els.ftCupBracket.hidden = true;
+      return;
+    }
+    const cCode = (id) => (CLUBS[id] ? CLUBS[id].code : 'TBD');
+    const fmtScore = (m) => (m.homeScore === null ? 'vs' : `${m.homeScore}-${m.awayScore}`);
+
+    const title = document.createElement('div');
+    title.className = 'cup-bracket-title';
+    title.textContent = 'INKED CUP BRACKET';
+
+    const row1 = document.createElement('div');
+    row1.className = 'cup-bracket-row';
+    row1.innerHTML = `<span>SF1: ${cCode(cup.semi1.homeId)} ${fmtScore(cup.semi1)} ${cCode(cup.semi1.awayId)}</span><span>SF2: ${cCode(cup.semi2.homeId)} ${fmtScore(cup.semi2)} ${cCode(cup.semi2.awayId)}</span>`;
+
+    const row2 = document.createElement('div');
+    row2.className = 'cup-bracket-row';
+    const champName = cup.championId && CLUBS[cup.championId] ? CLUBS[cup.championId].code : 'TBD';
+    row2.innerHTML = `<span>FINAL: ${cCode(cup.final.homeId)} ${fmtScore(cup.final)} ${cCode(cup.final.awayId)}</span><span>CUP: ${champName}</span>`;
+
+    els.ftCupBracket.replaceChildren(title, row1, row2);
+    els.ftCupBracket.hidden = false;
+  }
+
+  function openFulltimeDialog(state, cupOutcome = null) {
     closeAllDialogs();
     els.ftHomeName.textContent = TEAMS.home.name;
     els.ftAwayName.textContent = TEAMS.away.name;
@@ -322,21 +405,64 @@ export function createHudController(callbacks = {}) {
     els.ftAwayCrest.replaceChildren(createClubCrestSvg(TEAMS.away.crest, 30));
     els.ftHomeScore.textContent = String(state.score.home);
     els.ftAwayScore.textContent = String(state.score.away);
-    els.ftBadge.textContent = `FULL TIME · 90:00 · ${state.difficulty.toUpperCase()}`;
 
-    if (state.score.home > state.score.away) {
+    if (state.shootout && state.shootout.winnerTeam) {
+      els.ftPensNote.hidden = false;
+      els.ftPensNote.textContent = `(${state.shootout.homeScore}-${state.shootout.awayScore} PENS)`;
+    } else {
+      els.ftPensNote.hidden = true;
+    }
+
+    const cupStageText =
+      state.cup && state.cup.active
+        ? state.cup.stage === 'semifinal'
+          ? ' · INKED CUP SEMIFINAL'
+          : ' · INKED CUP FINAL'
+        : '';
+    els.ftBadge.textContent = `FULL TIME · 90:00 · ${state.difficulty.toUpperCase()}${cupStageText}`;
+
+    const wonCup = Boolean(cupOutcome?.wonCup || (state.cup && state.cup.championId === state.cup.userClubId));
+    els.ftTrophyPill.hidden = !wonCup;
+
+    const homeWon =
+      state.score.home > state.score.away ||
+      (state.score.home === state.score.away && state.shootout?.winnerTeam === 'home');
+    const awayWon =
+      state.score.away > state.score.home ||
+      (state.score.home === state.score.away && state.shootout?.winnerTeam === 'away');
+
+    if (wonCup) {
+      els.ftTitle.textContent = `${TEAMS.home.name} LIFT THE CUP!`;
+    } else if (homeWon) {
       els.ftTitle.textContent = `${TEAMS.home.name} WIN`;
-    } else if (state.score.away > state.score.home) {
+    } else if (awayWon) {
       els.ftTitle.textContent = `${TEAMS.away.name} WIN`;
     } else {
       els.ftTitle.textContent = 'FULL-TIME DRAW';
     }
 
+    // Man of the Match Bean-Head Portrait Card
+    const motm = computeManOfTheMatch(state);
+    renderMotmPortraitCanvas(els.ftMotmCanvas, motm);
+    els.ftMotmName.textContent = `#${motm.player.num} ${motm.player.name}`;
+    els.ftMotmSub.textContent = `${motm.teamCode} · ${motm.goalsScored} GOAL${motm.goalsScored === 1 ? '' : 'S'} · ${motm.player.role}`;
+    els.ftMotmRating.textContent = motm.rating.toFixed(1);
+
+    // Hand-inked Mini Pitch Shot Map Canvas
+    renderShotMapCanvas(els.ftShotmapCanvas, state);
+    renderCupBracketBox(state.cup);
+
+    els.btnCupNext.hidden = !cupOutcome?.advancedToFinal;
+    els.btnPlayAgain.hidden = Boolean(cupOutcome?.advancedToFinal);
+
     const totalPoss = Math.max(0.01, state.stats.home.possessionSec + state.stats.away.possessionSec);
     const homePoss = Math.round((state.stats.home.possessionSec / totalPoss) * 100);
     const awayPoss = 100 - homePoss;
+    const homeXG = Number(state.stats.home.xg ?? 0);
+    const awayXG = Number(state.stats.away.xg ?? 0);
 
     els.ftStatsTable.replaceChildren(
+      renderStatRow('Expected Goals (xG)', homeXG, awayXG, homeXG.toFixed(2), awayXG.toFixed(2)),
       renderStatRow('Possession', homePoss, awayPoss, `${homePoss}%`, `${awayPoss}%`),
       renderStatRow(
         'Shots (On Target)',
@@ -390,8 +516,27 @@ export function createHudController(callbacks = {}) {
     els.awayScore.textContent = String(state.score.away);
 
     const formatted = formatClockDisplay(state.clock);
-    els.half.textContent = formatted.halfLabel;
-    els.clock.textContent = formatted.timeText;
+    els.half.textContent = state.phase === 'shootout' ? 'PENS' : formatted.halfLabel;
+    els.clock.textContent = state.phase === 'shootout' ? 'SO' : formatted.timeText;
+
+    // Live Tactical & Stadium Telemetry Strip
+    if (state.cup && state.cup.active) {
+      els.cupBadge.hidden = false;
+      els.cupBadge.textContent = state.cup.stage === 'final' ? 'CUP FINAL' : 'CUP SEMI';
+    } else {
+      els.cupBadge.hidden = true;
+    }
+
+    if (state.tactics) {
+      els.formationBadge.textContent = state.tactics.homeFormation;
+      for (const btn of els.mentalityGroup.querySelectorAll('button')) {
+        btn.classList.toggle('is-active', btn.dataset.mentality === state.tactics.homeMentality);
+      }
+    }
+    if (state.weather) {
+      els.windBadge.textContent = formatWindLabel(state.weather);
+      els.atmoBadge.textContent = getAtmospherePreset(state.weather).label;
+    }
 
     if (state.statusPill) {
       els.statusPill.hidden = false;
@@ -400,7 +545,7 @@ export function createHudController(callbacks = {}) {
       els.statusPill.hidden = true;
     }
 
-    if (state.banner.visible) {
+    if (state.banner.visible && state.phase !== 'replay') {
       els.banner.hidden = false;
       els.banner.dataset.team = state.banner.team;
       els.bannerTag.textContent = state.banner.tag;

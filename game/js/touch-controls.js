@@ -29,6 +29,7 @@ export function createTouchController(inputController, handlers = {}) {
     'pointerdown',
     (event) => {
       if (event.pointerType === 'touch') enableTouchMode();
+      else if (event.pointerType === 'mouse') document.body.classList.remove('is-touch');
     },
     { passive: true }
   );

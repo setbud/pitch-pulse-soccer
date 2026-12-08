@@ -4,6 +4,10 @@ import { PITCH, TEAMS } from './config.js';
 import { createMatchClock } from './match-clock.js';
 import { createBall, resetBallToSpot } from './ball-physics.js';
 import { createRosterPlayers, placePlayersForKickoff } from './player-physics.js';
+import { applyFormationAnchors, createTacticsState } from './tactics-engine.js';
+import { createWeatherState, triggerPhotographerFlashes } from './weather-lighting.js';
+import { createReplayBuffer } from './replay-recorder.js';
+import { markLatestShotAsGoal } from './match-analytics.js';
 
 function createEmptyTeamStats() {
   return {
@@ -14,12 +18,15 @@ function createEmptyTeamStats() {
     passesCompleted: 0,
     tacklesWon: 0,
     saves: 0,
+    xg: 0,
   };
 }
 
 export function createMatchState(options = {}) {
   const durationSec = options.durationSec ?? 180;
   const difficulty = options.difficulty ?? 'pro';
+  const weatherMode = options.weatherMode ?? 'golden';
+  const homeFormation = options.homeFormation ?? '2-2-1';
   const homePlayers = createRosterPlayers('home');
   const awayPlayers = createRosterPlayers('away');
   const players = [...homePlayers, ...awayPlayers];
@@ -27,6 +34,7 @@ export function createMatchState(options = {}) {
   const state = {
     phase: options.startInSetup ? 'setup' : 'kickoff',
     previousPhase: 'playing',
+    matchMode: options.matchMode ?? 'quick', // 'quick' | 'cup' | 'shootout'
     difficulty,
     durationSec,
     score: { home: 0, away: 0 },
@@ -45,11 +53,21 @@ export function createMatchState(options = {}) {
     setPiece: null,
     phaseTimer: 0,
     simTime: 0,
-    crowdExcitement: 0.22,
+    crowdExcitement: 0.24,
     cameraShake: 0,
     hitStopTimer: 0,
     lastShotSpeedKmh: 0,
     lastShotPlacement: '',
+    lastShotXG: 0,
+    tactics: createTacticsState(homeFormation, options.homeMentality ?? 'balanced'),
+    weather: createWeatherState(weatherMode, options.seed ?? 2026),
+    replay: createReplayBuffer(),
+    cup: options.cup ?? null,
+    shootout: null,
+    shotEvents: [],
+    playerRatings: {},
+    passTriangle: null,
+    shotArcPreview: [],
     netRipple: {
       left: { energy: 0, impactY: PITCH.centerY },
       right: { energy: 0, impactY: PITCH.centerY },
@@ -76,6 +94,7 @@ export function createMatchState(options = {}) {
     passIndicator: null,
   };
 
+  applyFormationAnchors(state, 'home', homeFormation);
   placePlayersForKickoff(state, 'home');
   resetBallToSpot(state.ball, PITCH.centerX, PITCH.centerY);
   return state;
@@ -304,11 +323,14 @@ export function recordGoalEvent(state, scoringTeam, rng) {
       : state.players.find((p) => p.team === scoringTeam && p.role === 'ST');
   const minute = Math.max(1, Math.min(90, Math.ceil((state.clock.elapsedSec / state.clock.durationSec) * 90)));
 
-  const speedKmh = Math.max(62, Math.min(124, Math.round(state.lastShotSpeedKmh || 92)));
-  const isUpper = state.ball.z > 18;
-  const isCorner = Math.abs(state.ball.y - PITCH.centerY) > PITCH.goalWidth * 0.26;
-  const placement = isUpper && isCorner ? 'TOP CORNER' : isUpper ? 'RISING STRIKE' : isCorner ? 'INSIDE POST' : 'CLINICAL FINISH';
+  const speedKmh = Math.max(66, Math.min(126, Math.round(state.lastShotSpeedKmh || 96)));
+  const isUpper = state.ball.z > 16;
+  const isCorner = Math.abs(state.ball.y - PITCH.centerY) > PITCH.goalWidth * 0.24;
+  const placement = isUpper && isCorner ? 'TOP BINS' : isUpper ? 'RISING STRIKE' : isCorner ? 'INSIDE POST' : 'CLINICAL FINISH';
   state.lastShotPlacement = placement;
+
+  const shotEv = markLatestShotAsGoal(state, scoringTeam, scorer);
+  const xgVal = shotEv ? shotEv.xg : Math.max(0.18, state.lastShotXG || 0.32);
 
   state.goals.push({
     team: scoringTeam,
@@ -316,10 +338,12 @@ export function recordGoalEvent(state, scoringTeam, rng) {
     scorerName: scorer ? scorer.name : TEAMS[scoringTeam].code,
     scorerNum: scorer ? scorer.num : 9,
     speedKmh,
+    xg: xgVal,
+    placement,
   });
 
   state.phase = 'goal_celebration';
-  state.phaseTimer = 2.2;
+  state.phaseTimer = 2.4;
   state.hitStopTimer = 0.04;
   state.kickoffTeam = scoringTeam === 'home' ? 'away' : 'home';
   state.carrierId = null;
@@ -332,13 +356,20 @@ export function recordGoalEvent(state, scoringTeam, rng) {
   state.netRipple[netSide].energy = 1.0;
   state.netRipple[netSide].impactY = state.ball.y;
 
+  // Clear lingering shot popups so TOP BINS! pops solo with crisp comic clarity
+  state.comicPopups.length = 0;
+  const burstLabel = isUpper && isCorner ? 'TOP BINS!' : isUpper ? 'ROCKET!' : 'SWISH!';
+  const burstX = scoringTeam === 'home' ? PITCH.right - 22 : PITCH.left + 22;
+  spawnComicPopup(state, burstLabel, burstX, state.ball.y - 12, '#ffb703', '#241914');
+  triggerPhotographerFlashes(state, 6, netSide);
+
   showBanner(
     state,
     'GOAL!',
     TEAMS[scoringTeam].name,
-    `#${scorer ? scorer.num : 9} ${scorer ? scorer.name : ''} · ${minute}' · ${speedKmh} KM/H ${placement}`,
+    `#${scorer ? scorer.num : 9} ${scorer ? scorer.name : ''} · ${minute}' · ${speedKmh} KM/H · xG ${xgVal.toFixed(2)}`,
     scoringTeam,
-    2.1
+    2.3
   );
   spawnGoalConfetti(state, scoringTeam, rng);
 }

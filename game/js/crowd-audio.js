@@ -5,6 +5,7 @@ export function createCrowdAudio() {
   let masterGain = null;
   let crowdGain = null;
   let crowdFilter = null;
+  let rainGain = null;
   let muted = false;
   let started = false;
 
@@ -55,6 +56,20 @@ export function createCrowdAudio() {
       crowdFilter.connect(crowdGain);
       crowdGain.connect(masterGain);
       crowdSource.start();
+
+      // Secondary high-pass rain bed for Storm Rain atmosphere
+      const rainSource = ctx.createBufferSource();
+      rainSource.buffer = noiseBuffer;
+      rainSource.loop = true;
+      const rainFilter = ctx.createBiquadFilter();
+      rainFilter.type = 'highpass';
+      rainFilter.frequency.value = 1850;
+      rainGain = ctx.createGain();
+      rainGain.gain.value = 0;
+      rainSource.connect(rainFilter);
+      rainFilter.connect(rainGain);
+      rainGain.connect(masterGain);
+      rainSource.start();
 
       started = true;
       return true;
@@ -211,7 +226,29 @@ export function createCrowdAudio() {
     crowdGain.gain.setTargetAtTime(0.24, now, 0.08);
   }
 
-  function updateCrowdAmbience(excitement) {
+  function playReplayWhoosh() {
+    if (!ensureContext() || muted) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.3);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.09, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.31);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  function updateCrowdAmbience(excitement, isRain = false) {
     if (!started || !ctx || muted || !crowdGain || !crowdFilter) return;
     const now = ctx.currentTime;
     const clamped = Math.max(0, Math.min(1, excitement));
@@ -219,6 +256,9 @@ export function createCrowdAudio() {
     const targetGain = 0.045 + clamped * 0.24;
     crowdFilter.frequency.setTargetAtTime(targetFreq, now, 0.18);
     crowdGain.gain.setTargetAtTime(targetGain, now, 0.18);
+    if (rainGain) {
+      rainGain.gain.setTargetAtTime(isRain ? 0.085 : 0, now, 0.25);
+    }
   }
 
   function setMuted(nextMuted) {
@@ -236,6 +276,7 @@ export function createCrowdAudio() {
     playTackle,
     playGoalFanfare,
     playCrowdGasp,
+    playReplayWhoosh,
     updateCrowdAmbience,
     toggleMute() {
       setMuted(!muted);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Pitch Pulse — Tactical Arcade Soccer</title>
+  <title>Pitch Pulse — 2.5D Hand-Inked Tactical Soccer</title>
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
       id="pitch-canvas"
       width="1280"
       height="720"
-      aria-label="Pitch Pulse soccer pitch showing Crimson Bay versus Alba United"
+      aria-label="Pitch Pulse 2.5D soccer stadium showing Crimson Bay versus Alba United"
     ></canvas>
 
     <!-- Broadcast Scoreboard & Match Clock -->
@@ -37,6 +37,19 @@
       <div class="status-pill" id="hud-status-pill" hidden>KICKOFF</div>
     </header>
 
+    <!-- Live Tactical & Stadium Telemetry Strip -->
+    <div class="hud-telemetry" id="hud-telemetry" aria-label="Live tactics and stadium weather">
+      <span class="tele-badge tele-badge--cup" id="hud-cup-badge" hidden>CUP FINAL</span>
+      <span class="tele-badge" id="hud-formation-badge">2-2-1</span>
+      <div class="tele-mentality" id="hud-mentality-group" role="group" aria-label="Live mentality">
+        <button type="button" class="tele-btn" data-mentality="defend" title="Defend (Key 1)">DEF</button>
+        <button type="button" class="tele-btn is-active" data-mentality="balanced" title="Balanced (Key 2)">BAL</button>
+        <button type="button" class="tele-btn" data-mentality="attack" title="All-Out Attack (Key 3)">ATK</button>
+      </div>
+      <span class="tele-badge tele-badge--wind" id="hud-wind-badge">↗ 11 KM/H</span>
+      <span class="tele-badge tele-badge--atmo" id="hud-atmo-badge">GOLDEN HOUR</span>
+    </div>
+
     <!-- Top-Right Match Controls -->
     <nav class="hud-toolbar" aria-label="Match controls">
       <button type="button" class="icon-btn" id="btn-mute" aria-label="Mute sound" aria-pressed="false" title="Mute / Unmute (M)">
@@ -60,11 +73,13 @@
       </button>
     </nav>
 
-    <!-- Center Broadcast Callout Banner (GOAL, SAVE, HALF TIME) -->
+    <!-- Lower-Third Broadcast Goal / Event Ribbon (keeps action, net & celebration unobstructed) -->
     <div class="hud-banner" id="hud-banner" hidden aria-live="assertive">
       <div class="hud-banner__tag" id="hud-banner-tag">GOAL!</div>
-      <div class="hud-banner__title" id="hud-banner-title">CRIMSON BAY</div>
-      <div class="hud-banner__sub" id="hud-banner-sub">9 VANCE · 24'</div>
+      <div class="hud-banner__meta">
+        <div class="hud-banner__title" id="hud-banner-title">CRIMSON BAY</div>
+        <div class="hud-banner__sub" id="hud-banner-sub">#9 VANCE · 24' · 118 KM/H · xG 0.34</div>
+      </div>
     </div>
 
     <!-- Bottom-Left Active Player Stamina & Shot Power Widget -->
@@ -94,9 +109,9 @@
       <span><kbd>Shift</kbd> Sprint</span>
       <span><kbd>J</kbd>/<kbd>LMB</kbd> Pass</span>
       <span><kbd>U</kbd> Lob</span>
-      <span><kbd>K</kbd>/<kbd>RMB</kbd> Shoot</span>
-      <span><kbd>L</kbd> Tackle/Press</span>
-      <span><kbd>Q</kbd> Switch</span>
+      <span><kbd>K</kbd>/<kbd>RMB</kbd> Curve Shot</span>
+      <span><kbd>L</kbd> Tackle</span>
+      <span><kbd>1-3</kbd> Tactics</span>
     </aside>
 
     <!-- Mobile Multi-Touch Thumb-Zone Gamepad (shown only on touch / narrow viewports) -->
@@ -121,10 +136,10 @@
     </section>
   </main>
 
-  <!-- Main Menu / Team Select & Match Setup Modal -->
+  <!-- Main Menu / Team, Cup, Formation & Stadium Atmosphere Selector -->
   <dialog class="match-dialog match-dialog--menu" id="dialog-setup" aria-labelledby="setup-title" closedby="none">
     <div class="dialog-card dialog-card--menu">
-      <div class="brand-badge">HAND-INKED 6V6 TACTICAL SOCCER</div>
+      <div class="brand-badge">2.5D HAND-INKED TACTICAL SOCCER · V2</div>
       <h1 class="dialog-title dialog-title--hero" id="setup-title">PITCH PULSE</h1>
 
       <div class="team-picker-grid">
@@ -157,33 +172,55 @@
 
       <div class="menu-options-row">
         <div class="option-group">
-          <span class="option-label">MATCH LENGTH</span>
-          <div class="segmented" id="setup-duration" role="radiogroup" aria-label="Match length">
-            <button type="button" class="seg-btn" data-duration="120" aria-pressed="false">2 MIN</button>
-            <button type="button" class="seg-btn is-selected" data-duration="180" aria-pressed="true">3 MIN</button>
-            <button type="button" class="seg-btn" data-duration="300" aria-pressed="false">5 MIN</button>
+          <span class="option-label">COMPETITION MODE</span>
+          <div class="segmented" id="setup-mode" role="radiogroup" aria-label="Competition mode">
+            <button type="button" class="seg-btn is-selected" data-mode="quick" aria-pressed="true">QUICK MATCH</button>
+            <button type="button" class="seg-btn" data-mode="cup" aria-pressed="false">INKED CUP</button>
+            <button type="button" class="seg-btn" data-mode="shootout" aria-pressed="false">SHOOTOUT</button>
           </div>
         </div>
 
         <div class="option-group">
-          <span class="option-label">AI DIFFICULTY</span>
-          <div class="segmented" id="setup-difficulty" role="radiogroup" aria-label="AI difficulty">
-            <button type="button" class="seg-btn" data-difficulty="amateur" aria-pressed="false">AMATEUR</button>
-            <button type="button" class="seg-btn is-selected" data-difficulty="pro" aria-pressed="true">PRO</button>
-            <button type="button" class="seg-btn" data-difficulty="champion" aria-pressed="false">CHAMPION</button>
+          <span class="option-label">FORMATION</span>
+          <div class="segmented segmented--4" id="setup-formation" role="radiogroup" aria-label="Formation">
+            <button type="button" class="seg-btn is-selected" data-formation="2-2-1" aria-pressed="true">2-2-1</button>
+            <button type="button" class="seg-btn" data-formation="1-2-2" aria-pressed="false">1-2-2</button>
+            <button type="button" class="seg-btn" data-formation="2-1-2" aria-pressed="false">2-1-2</button>
+            <button type="button" class="seg-btn" data-formation="3-1-1" aria-pressed="false">3-1-1</button>
           </div>
         </div>
       </div>
 
-      <div class="controls-grid">
-        <div><strong>Move &amp; Aim:</strong> WASD / Arrows + Mouse</div>
-        <div><strong>Pass / Lob:</strong> J or Left Click · U for Lob</div>
-        <div><strong>Rising Shot:</strong> Hold K or Right Click</div>
-        <div><strong>Tackle / Press:</strong> L or Space · Q Switch</div>
+      <div class="menu-options-row">
+        <div class="option-group">
+          <span class="option-label">STADIUM ATMOSPHERE</span>
+          <div class="segmented segmented--4" id="setup-weather" role="radiogroup" aria-label="Stadium atmosphere">
+            <button type="button" class="seg-btn is-selected" data-weather="golden" aria-pressed="true">GOLDEN</button>
+            <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NIGHT</button>
+            <button type="button" class="seg-btn" data-weather="daylight" aria-pressed="false">SUNLIT</button>
+            <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">RAIN</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">LENGTH · AI DIFFICULTY</span>
+          <div class="menu-subpair">
+            <div class="segmented" id="setup-duration" role="radiogroup" aria-label="Match length">
+              <button type="button" class="seg-btn" data-duration="120" aria-pressed="false">2M</button>
+              <button type="button" class="seg-btn is-selected" data-duration="180" aria-pressed="true">3M</button>
+              <button type="button" class="seg-btn" data-duration="300" aria-pressed="false">5M</button>
+            </div>
+            <div class="segmented" id="setup-difficulty" role="radiogroup" aria-label="AI difficulty">
+              <button type="button" class="seg-btn" data-difficulty="amateur" aria-pressed="false">AMA</button>
+              <button type="button" class="seg-btn is-selected" data-difficulty="pro" aria-pressed="true">PRO</button>
+              <button type="button" class="seg-btn" data-difficulty="champion" aria-pressed="false">CHP</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="dialog-actions">
-        <button type="button" class="btn-primary" id="btn-kickoff" autofocus>START MATCH · KICK OFF!</button>
+        <button type="button" class="btn-primary" id="btn-kickoff" autofocus>KICK OFF!</button>
         <button type="button" class="btn-secondary" id="btn-menu-mute">SOUND: ON</button>
       </div>
     </div>
@@ -202,11 +239,14 @@
     </div>
   </dialog>
 
-  <!-- Full-Time Results Modal -->
-  <dialog class="match-dialog" id="dialog-fulltime" aria-labelledby="fulltime-title" closedby="none">
+  <!-- Full-Time Broadcast Report Modal (xG, Shot Map, MOTM Portrait & Cup Bracket) -->
+  <dialog class="match-dialog match-dialog--results" id="dialog-fulltime" aria-labelledby="fulltime-title" closedby="none">
     <div class="dialog-card dialog-card--results">
-      <div class="brand-badge" id="fulltime-badge">FULL TIME · 90:00</div>
-      <h1 class="dialog-title" id="fulltime-title">CRIMSON BAY WIN</h1>
+      <div class="ft-top-row">
+        <div class="brand-badge" id="fulltime-badge">FULL TIME · 90:00</div>
+        <div class="ft-trophy-pill" id="ft-trophy-pill" hidden>★ INKED CUP CHAMPIONS</div>
+      </div>
+      <h1 class="dialog-title dialog-title--ft" id="fulltime-title">CRIMSON BAY WIN</h1>
 
       <div class="final-scoreline">
         <div class="final-team">
@@ -217,6 +257,7 @@
           <span id="ft-home-score">0</span>
           <span class="final-dash">-</span>
           <span id="ft-away-score">0</span>
+          <span class="final-pens" id="ft-pens-note" hidden></span>
         </div>
         <div class="final-team final-team--away">
           <span class="final-team-name" id="ft-away-name">ALBA UNITED</span>
@@ -224,10 +265,37 @@
         </div>
       </div>
 
-      <div class="stats-table" id="ft-stats-table"></div>
-      <div class="goal-timeline" id="ft-goal-timeline"></div>
+      <div class="ft-broadcast-grid">
+        <section class="ft-col ft-col--visual">
+          <div class="motm-card" id="ft-motm-card">
+            <canvas id="ft-motm-canvas" width="64" height="64" aria-hidden="true"></canvas>
+            <div class="motm-info">
+              <div class="motm-eyebrow">MAN OF THE MATCH</div>
+              <div class="motm-name" id="ft-motm-name">#9 VANCE</div>
+              <div class="motm-sub" id="ft-motm-sub">CRB · 2 GOALS</div>
+            </div>
+            <div class="motm-rating" id="ft-motm-rating">9.4</div>
+          </div>
+
+          <div class="shotmap-box">
+            <div class="shotmap-header">
+              <span>PITCH SHOT MAP &amp; xG</span>
+              <span class="shotmap-legend">● Goal &nbsp; ○ Shot</span>
+            </div>
+            <canvas id="ft-shotmap-canvas" width="286" height="142" aria-label="Match shot map"></canvas>
+          </div>
+
+          <div class="cup-bracket-box" id="ft-cup-bracket" hidden></div>
+        </section>
+
+        <section class="ft-col ft-col--stats">
+          <div class="stats-table" id="ft-stats-table"></div>
+          <div class="goal-timeline" id="ft-goal-timeline"></div>
+        </section>
+      </div>
 
       <div class="dialog-actions">
+        <button type="button" class="btn-primary" id="btn-cup-next" hidden>NEXT: INKED CUP FINAL &rarr;</button>
         <button type="button" class="btn-primary" id="btn-play-again" autofocus>REMATCH</button>
         <button type="button" class="btn-secondary" id="btn-ft-setup">MAIN MENU</button>
       </div>

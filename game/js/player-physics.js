@@ -3,6 +3,8 @@
 import { PHYSICS, PITCH, TEAMS } from './config.js';
 import { kickBall } from './ball-physics.js';
 import { getPlayerById, spawnComicPopup, spawnGrassBlades, spawnShotBurst, spawnTurfDust } from './match-state.js';
+import { bumpPlayerRating, computeShotXG, recordShotAnalytics } from './match-analytics.js';
+import { addTurfSkidMark, triggerPhotographerFlashes } from './weather-lighting.js';
 
 export function createRosterPlayers(teamKey) {
   const team = TEAMS[teamKey];
@@ -243,9 +245,9 @@ export function executeShot(state, shooter, aimAngle, chargeRatio, callbacks = {
     PHYSICS.shotMinVertical +
     (PHYSICS.shotMaxVertical - PHYSICS.shotMinVertical) * Math.pow(clampedCharge, 1.15);
 
-  // Subtle top-corner curl based on shooter position relative to goal center
+  // Subtle top-corner Magnus curl based on shooter position relative to goal center
   const goalCenterDir = shooter.y < PITCH.centerY ? 1 : -1;
-  const spin = goalCenterDir * (0.45 + clampedCharge * 0.95) * (shooter.team === 'home' ? 1 : -1);
+  const spin = goalCenterDir * (0.55 + clampedCharge * 1.05) * (shooter.team === 'home' ? 1 : -1);
 
   shooter.facing = aimAngle;
   shooter.kickAnimTimer = 0.28;
@@ -257,17 +259,23 @@ export function executeShot(state, shooter, aimAngle, chargeRatio, callbacks = {
   state.passTargetId = null;
   state.stats[shooter.team].shots += 1;
 
-  // Check whether initial shot ray heads strictly between the goalposts for shots-on-target stat
+  // Check whether initial shot ray heads strictly between the goalposts for shots-on-target & xG analytics
   const targetGoalX = shooter.team === 'home' ? PITCH.right : PITCH.left;
   const dxGoal = targetGoalX - shooter.x;
   const cosA = Math.cos(aimAngle);
+  let isOnTarget = false;
   if (dxGoal * cosA > 20) {
     const projectedY = shooter.y + (dxGoal / cosA) * Math.sin(aimAngle);
     const halfMouth = PITCH.goalWidth * 0.5 - 4;
     if (Math.abs(projectedY - PITCH.centerY) <= halfMouth && clampedCharge < 0.94) {
       state.stats[shooter.team].shotsOnTarget += 1;
+      isOnTarget = true;
     }
   }
+
+  const speedKmh = Math.round(58 + (speed / PHYSICS.maxBallSpeed) * 66);
+  const xg = computeShotXG(shooter, state, clampedCharge);
+  recordShotAnalytics(state, shooter, xg, isOnTarget, speedKmh);
 
   ball.x = shooter.x + Math.cos(aimAngle) * (shooter.radius + ball.radius + 3);
   ball.y = shooter.y + Math.sin(aimAngle) * (shooter.radius + ball.radius + 3);
@@ -278,13 +286,24 @@ export function executeShot(state, shooter, aimAngle, chargeRatio, callbacks = {
   });
 
   state.crowdExcitement = Math.min(0.92, state.crowdExcitement + 0.32 + clampedCharge * 0.2);
-  state.lastShotSpeedKmh = Math.round(58 + (speed / PHYSICS.maxBallSpeed) * 64);
-  spawnGrassBlades(state, shooter.x, shooter.y, Math.cos(aimAngle), Math.sin(aimAngle), 5);
+  state.lastShotSpeedKmh = speedKmh;
+  spawnGrassBlades(state, shooter.x, shooter.y, Math.cos(aimAngle), Math.sin(aimAngle), 6);
   if (clampedCharge > 0.52) {
     state.cameraShake = Math.max(state.cameraShake, 4.8);
     state.hitStopTimer = 0.028;
     spawnShotBurst(state, ball.x, ball.y, shooter.team);
-    spawnComicPopup(state, clampedCharge > 0.7 ? 'BOOM!' : 'WHAM!', shooter.x, shooter.y, '#ffb703', '#241914');
+    // Offset BOOM! behind the striker's kicking boot so the shooter's bean-head remains 100% readable!
+    const popOffsetX = -Math.cos(aimAngle) * 44;
+    const popOffsetY = -Math.sin(aimAngle) * 24 - 16;
+    spawnComicPopup(
+      state,
+      clampedCharge > 0.7 ? 'BOOM!' : 'WHAM!',
+      shooter.x + popOffsetX,
+      shooter.y + popOffsetY,
+      '#ffb703',
+      '#241914'
+    );
+    triggerPhotographerFlashes(state, 3, shooter.team === 'home' ? 'right' : 'left');
   }
   if (callbacks.onKick) callbacks.onKick(0.7 + clampedCharge * 0.3);
 }
@@ -308,6 +327,7 @@ export function performTackle(state, tackler, isSlide, callbacks = {}) {
   spawnTurfDust(state, tackler.x, tackler.y, isSlide ? 9 : 5);
   if (isSlide) {
     spawnGrassBlades(state, tackler.x, tackler.y, tackler.slideDirX, tackler.slideDirY, 7);
+    addTurfSkidMark(state, tackler.x, tackler.y, tackler.slideDirX, tackler.slideDirY);
   }
   if (callbacks.onTackle) callbacks.onTackle(isSlide);
 
@@ -323,6 +343,7 @@ export function performTackle(state, tackler, isSlide, callbacks = {}) {
       state.lastTouchTeam = tackler.team;
       state.lastTouchPlayer = tackler;
       state.stats[tackler.team].tacklesWon += 1;
+      bumpPlayerRating(state, tackler.id, 0.25);
       state.cameraShake = Math.max(state.cameraShake, 3.2);
       spawnComicPopup(state, 'YOINK!', tackler.x, tackler.y, '#faf4e6', '#241914');
       if (tackler.team === 'home' && tackler.role !== 'GK') {
@@ -401,6 +422,8 @@ export function updateBallControlAndDribble(state, dt, callbacks = {}) {
       state.lastPassTeam === winner.team
     ) {
       state.stats[winner.team].passesCompleted += 1;
+      bumpPlayerRating(state, state.lastPasserId, 0.08);
+      bumpPlayerRating(state, winner.id, 0.06);
     }
     state.lastPasserId = null;
     state.lastPassTeam = null;

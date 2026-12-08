@@ -3,6 +3,7 @@
 import { DIFFICULTY_PROFILES, PITCH, TEAMS } from './config.js';
 import { getPlayerById } from './match-state.js';
 import { executePass, executeShot, performTackle, updatePlayerLocomotion } from './player-physics.js';
+import { getTeamMentality } from './tactics-engine.js';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -67,9 +68,13 @@ export function computeFormationTarget(player, state) {
   const ballNormY = clamp((ball.y - PITCH.top) / PITCH.height, 0, 1);
   const attackDir = TEAMS[player.team].attackDir;
   const teamHasBall = state.possessionTeam === player.team;
+  const mentality = getTeamMentality(state, player.team);
 
-  // Shift entire team shape smoothly with the ball along pitch length
-  const xShift = (ballNormX - 0.5) * 0.44 + (teamHasBall ? attackDir * 0.1 : -attackDir * 0.08);
+  // Shift entire team shape smoothly with the ball along pitch length + live mentality line bias
+  const xShift =
+    (ballNormX - 0.5) * 0.44 +
+    (teamHasBall ? attackDir * 0.1 : -attackDir * 0.08) +
+    attackDir * mentality.xShiftBias;
   let targetNormX = clamp(player.anchorX + xShift, 0.09, 0.91);
   let targetNormY = clamp(player.anchorY + (ballNormY - 0.5) * 0.36, 0.1, 0.9);
 
@@ -77,20 +82,21 @@ export function computeFormationTarget(player, state) {
   // Wingers stretch wide into channels; striker darts diagonally behind defenders!
   if (teamHasBall) {
     if (player.role === 'ST') {
-      targetNormX = clamp(ballNormX + attackDir * 0.2, 0.14, 0.89);
+      targetNormX = clamp(ballNormX + attackDir * mentality.runForwardBias, 0.14, 0.89);
       targetNormY = clamp(0.5 + (ballNormY < 0.5 ? 0.16 : -0.16), 0.2, 0.8);
     } else if (player.role === 'LM') {
-      targetNormX = clamp(ballNormX + attackDir * 0.13, 0.14, 0.88);
+      targetNormX = clamp(ballNormX + attackDir * (mentality.runForwardBias * 0.72), 0.14, 0.88);
       targetNormY = 0.18 + Math.sin(state.simTime * 1.4) * 0.05;
     } else if (player.role === 'RM') {
-      targetNormX = clamp(ballNormX + attackDir * 0.13, 0.14, 0.88);
+      targetNormX = clamp(ballNormX + attackDir * (mentality.runForwardBias * 0.72), 0.14, 0.88);
       targetNormY = 0.82 - Math.sin(state.simTime * 1.4) * 0.05;
     }
   } else {
     // Compact defensive shape between ball and own goal
     if (player.role === 'LCB' || player.role === 'RCB') {
       const ownGoalNorm = player.team === 'home' ? 0.05 : 0.95;
-      targetNormX = ownGoalNorm + (ballNormX - ownGoalNorm) * 0.46;
+      const lineDepth = mentality.id === 'defend' ? 0.36 : mentality.id === 'attack' ? 0.54 : 0.46;
+      targetNormX = ownGoalNorm + (ballNormX - ownGoalNorm) * lineDepth;
       targetNormX = player.team === 'home' ? clamp(targetNormX, 0.12, 0.48) : clamp(targetNormX, 0.52, 0.88);
     }
   }

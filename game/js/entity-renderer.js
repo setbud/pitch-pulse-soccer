@@ -1,7 +1,8 @@
-// Rickstyle 2D bean-head cutout soccer athletes (cream sticker rim, thick ink brush outlines, live cartoon faces), rising ball, and comic bursts.
+// Rickstyle 2D bean-head cutout athletes, 2.5D chalk pass-triangles, curved Magnus shot-arc previews, soaring ball, and comic bursts.
 
 import { TEAMS } from './config.js';
 import { getActivePlayer } from './match-state.js';
+import { projectPoint } from './broadcast-camera.js';
 
 const INK = '#241914';
 const LIMB_BROWN = '#2e2019';
@@ -10,32 +11,91 @@ const HEAD_WHITE = '#fffdf8';
 
 export function renderTacticalOverlays(ctx, state) {
   const active = getActivePlayer(state);
-  if (!active) return;
+  if (!active || state.phase === 'shootout') return;
 
-  // 1. Hand-inked tactical pass-target preview line and open-receiver ring
-  if (state.carrierId === active.id && state.passIndicator) {
-    const mate = state.passIndicator;
+  // 1. Hand-drawn Chalk Pass-Triangle & Off-Ball Winger Run Chevron when carrying the ball!
+  if (state.carrierId === active.id && state.passTriangle) {
+    const tri = state.passTriangle;
+    const pC = projectPoint(tri.carrier.x, tri.carrier.y, 0);
+    const p1 = projectPoint(tri.primary.x, tri.primary.y, 0);
+
     ctx.save();
+    // Secondary chalk triangle connecting carrier -> primary -> secondary
+    if (tri.secondary) {
+      const p2 = projectPoint(tri.secondary.x, tri.secondary.y, 0);
+      ctx.fillStyle = 'rgba(255, 248, 210, 0.08)';
+      ctx.beginPath();
+      ctx.moveTo(pC.sx, pC.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 253, 248, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 7]);
+      ctx.beginPath();
+      ctx.moveTo(pC.sx, pC.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.stroke();
+
+      // Secondary open ring
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255, 253, 248, 0.65)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(p2.sx, p2.sy + 1, 15 * p2.scale, 9 * p2.scale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Off-ball winger run arrow (curved chalk chevron showing attacking channel run)
+    if (tri.runner) {
+      const pRunStart = projectPoint(tri.runner.x, tri.runner.y, 0);
+      const pRunEnd = projectPoint(tri.runTargetX, tri.runTargetY, 0);
+      ctx.strokeStyle = 'rgba(255, 214, 10, 0.72)';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(pRunStart.sx, pRunStart.sy);
+      ctx.lineTo(pRunEnd.sx, pRunEnd.sy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const ang = Math.atan2(pRunEnd.sy - pRunStart.sy, pRunEnd.sx - pRunStart.sx);
+      ctx.fillStyle = '#ffd60a';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(pRunEnd.sx, pRunEnd.sy);
+      ctx.lineTo(pRunEnd.sx - Math.cos(ang - 0.5) * 10, pRunEnd.sy - Math.sin(ang - 0.5) * 10);
+      ctx.lineTo(pRunEnd.sx - Math.cos(ang + 0.5) * 10, pRunEnd.sy - Math.sin(ang + 0.5) * 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Primary pass-target dashed gold-ink line & receiver ring
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4.6;
     ctx.setLineDash([8, 7]);
     ctx.beginPath();
-    ctx.moveTo(active.x, active.y);
-    ctx.lineTo(mate.x, mate.y);
+    ctx.moveTo(pC.sx, pC.sy);
+    ctx.lineTo(p1.sx, p1.sy);
     ctx.stroke();
 
     ctx.strokeStyle = '#ffb703';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(active.x, active.y);
-    ctx.lineTo(mate.x, mate.y);
+    ctx.moveTo(pC.sx, pC.sy);
+    ctx.lineTo(p1.sx, p1.sy);
     ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = 4.4;
     ctx.beginPath();
-    ctx.ellipse(mate.x, mate.y + 1, 19, 11.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(p1.sx, p1.sy + 1, 19 * p1.scale, 11.2 * p1.scale, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = '#ffb703';
     ctx.lineWidth = 2.4;
@@ -43,15 +103,42 @@ export function renderTacticalOverlays(ctx, state) {
     ctx.restore();
   }
 
-  // 2. Active player gold cutout footplate, stamina arc, and aim arrow
+  // 2. Predicted Curved Magnus + Wind Shot-Arc preview while charging a shot!
+  if (state.isChargingShot && state.shotArcPreview && state.shotArcPreview.length > 2) {
+    ctx.save();
+    for (let i = 1; i < state.shotArcPreview.length; i += 1) {
+      const a = projectPoint(state.shotArcPreview[i - 1].x, state.shotArcPreview[i - 1].y, state.shotArcPreview[i - 1].z);
+      const b = projectPoint(state.shotArcPreview[i].x, state.shotArcPreview[i].y, state.shotArcPreview[i].z);
+      const t = 1 - i / state.shotArcPreview.length;
+      ctx.strokeStyle = `rgba(255, 214, 10, ${(0.28 + t * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 2.2 + t * 2.6;
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.stroke();
+    }
+    const endPt = state.shotArcPreview[state.shotArcPreview.length - 1];
+    const ep = projectPoint(endPt.x, endPt.y, endPt.z);
+    ctx.fillStyle = '#ffb703';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(ep.sx, ep.sy, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3. Active player gold cutout footplate, stamina arc, and aim arrow (projected in 2.5D!)
+  const pA = projectPoint(active.x, active.y, 0);
   ctx.save();
-  const rx = 20;
-  const ry = 12;
+  const rx = 20 * pA.scale;
+  const ry = 11.5 * pA.scale;
 
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 4.8;
+  ctx.lineWidth = 4.6;
   ctx.beginPath();
-  ctx.ellipse(active.x, active.y + 1, rx, ry, 0, 0, Math.PI * 2);
+  ctx.ellipse(pA.sx, pA.sy + 1, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.strokeStyle = '#ffb703';
   ctx.lineWidth = 2.6;
@@ -59,35 +146,35 @@ export function renderTacticalOverlays(ctx, state) {
 
   const staRatio = Math.max(0, Math.min(1, active.stamina / 100));
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 5.4;
+  ctx.lineWidth = 5.2;
   ctx.beginPath();
-  ctx.ellipse(active.x, active.y + 2, rx + 5, ry + 3.2, 0, Math.PI * 0.18, Math.PI * 0.18 + Math.PI * 0.64 * staRatio);
+  ctx.ellipse(pA.sx, pA.sy + 2, rx + 5, ry + 3.2, 0, Math.PI * 0.18, Math.PI * 0.18 + Math.PI * 0.64 * staRatio);
   ctx.stroke();
   ctx.strokeStyle = staRatio > 0.3 ? '#4ade80' : '#fb8500';
   ctx.lineWidth = 3;
   ctx.stroke();
 
   const ang = active.facing;
-  const tipX = active.x + Math.cos(ang) * (rx + 13);
-  const tipY = active.y + 1 + Math.sin(ang) * (ry + 9);
+  const tipX = pA.sx + Math.cos(ang) * (rx + 13);
+  const tipY = pA.sy + 1 + Math.sin(ang) * (ry + 8);
   ctx.fillStyle = '#ffb703';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(tipX, tipY);
-  ctx.lineTo(active.x + Math.cos(ang - 0.34) * (rx + 2), active.y + 1 + Math.sin(ang - 0.34) * (ry + 2));
-  ctx.lineTo(active.x + Math.cos(ang + 0.34) * (rx + 2), active.y + 1 + Math.sin(ang + 0.34) * (ry + 2));
+  ctx.lineTo(pA.sx + Math.cos(ang - 0.34) * (rx + 2), pA.sy + 1 + Math.sin(ang - 0.34) * (ry + 2));
+  ctx.lineTo(pA.sx + Math.cos(ang + 0.34) * (rx + 2), pA.sy + 1 + Math.sin(ang + 0.34) * (ry + 2));
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // 3. Comic-inked shot charge power bar beneath boots
+  // 4. Comic-inked shot charge power bar beneath boots
   if (state.isChargingShot && state.shotCharge > 0.01) {
     const pwr = Math.min(1, state.shotCharge);
-    const barW = 54;
+    const barW = 56;
     const barH = 8;
-    const bx = active.x - barW * 0.5;
-    const by = active.y + 18;
+    const bx = pA.sx - barW * 0.5;
+    const by = pA.sy + 18;
 
     ctx.fillStyle = CREAM_RIM;
     ctx.strokeStyle = INK;
@@ -114,7 +201,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
   const leftEyeX = headX - eyeSpread + lookX * 1.4;
   const rightEyeX = headX + eyeSpread + lookX * 1.4;
 
-  // High arched thick eyebrows (always visible per style bible!)
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.9;
   ctx.lineCap = 'round';
@@ -141,9 +227,7 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.stroke();
   }
 
-  // Expressive eyes
   if (expression === 'laugh') {
-    // Joyful >< eyes on goal celebration!
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.9;
     ctx.beginPath();
@@ -155,7 +239,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.lineTo(rightEyeX + 2.2, eyeY + 1.6);
     ctx.stroke();
   } else if (expression === 'shock') {
-    // Wide white shock rings with tiny dot pupils!
     for (const ex of [leftEyeX, rightEyeX]) {
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = INK;
@@ -170,7 +253,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
       ctx.fill();
     }
   } else if (expression === 'dizzy') {
-    // Thick bored/stunned horizontal dash eyes
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.1;
     ctx.beginPath();
@@ -180,7 +262,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.lineTo(rightEyeX + 2.3, eyeY);
     ctx.stroke();
   } else {
-    // Tall dark oval eyes (classic bean-head default!)
     ctx.fillStyle = INK;
     ctx.beginPath();
     ctx.ellipse(leftEyeX, eyeY, 1.55, 2.5, 0, 0, Math.PI * 2);
@@ -190,7 +271,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.fill();
 
     if (expression === 'fierce') {
-      // Flat upper eyelid cut for fierce/determined look
       ctx.fillStyle = HEAD_WHITE;
       ctx.fillRect(leftEyeX - 2.2, eyeY - 3, 4.4, 2);
       ctx.fillRect(rightEyeX - 2.2, eyeY - 3, 4.4, 2);
@@ -205,7 +285,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     }
   }
 
-  // Optional neat moustache sitting cleanly above mouth (never in the mouth!)
   if (trait === 'stache') {
     ctx.fillStyle = INK;
     ctx.beginPath();
@@ -214,11 +293,9 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.fill();
   }
 
-  // Expressive mouth (D-grin with white tooth row, shock O, or heavy frown)
   const mouthX = headX + lookX * 1.1;
   const mouthY = headY + 4.3;
   if (expression === 'laugh' || expression === 'fierce') {
-    // Wide dark D-grin with crisp white tooth row!
     ctx.fillStyle = INK;
     ctx.beginPath();
     ctx.arc(mouthX, mouthY - 0.5, 4.4, 0, Math.PI);
@@ -238,7 +315,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.arc(mouthX, mouthY + 2.8, 3.6, Math.PI * 1.15, Math.PI * 1.85);
     ctx.stroke();
   } else {
-    // Confident warm bean smile
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.7;
     ctx.beginPath();
@@ -246,7 +322,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.stroke();
   }
 
-  // Optional beard cleanly BELOW the mouth
   if (trait === 'beard') {
     ctx.fillStyle = INK;
     ctx.beginPath();
@@ -254,7 +329,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.fill();
   }
 
-  // Distinct crown accessories (sitting cleanly ON the crown so brows remain 100% visible!)
   if (trait === 'band') {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4.4;
@@ -266,7 +340,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.lineWidth = 2.4;
     ctx.stroke();
   } else if (trait === 'cap') {
-    // Goalkeeper cap worn firmly on crown with brim pointing forward
     ctx.fillStyle = teamKey === 'home' ? '#241914' : '#3b0764';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.8;
@@ -275,7 +348,6 @@ function drawBeanFace(ctx, headX, headY, lookX, expression, trait, teamKey) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Cap visor
     ctx.beginPath();
     ctx.moveTo(headX + (lookX >= 0 ? 1 : -1) * 4, headY - 6.6);
     ctx.lineTo(headX + (lookX >= 0 ? 1 : -1) * 13, headY - 5.4);
@@ -307,6 +379,9 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   const stripeColor = isGK ? teamKit.keeperStripe : teamKit.stripe;
   const shortsColor = isGK ? '#241914' : teamKit.shorts;
 
+  const proj = projectPoint(p.x, p.y, 0);
+  const s = proj.scale * 1.06;
+
   const speed = Math.hypot(p.vx, p.vy);
   const lookX = Math.max(-1, Math.min(1, (state.ball.x - p.x) / 140));
   const dirSign = Math.cos(p.facing) >= 0 ? 1 : -1;
@@ -317,55 +392,68 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
     state.phase === 'goal_celebration' &&
     p.team === (state.kickoffTeam === 'home' ? 'away' : 'home') &&
     !isGK;
-  const isConceding =
-    state.phase === 'goal_celebration' &&
-    p.team === state.kickoffTeam;
+  const isConceding = state.phase === 'goal_celebration' && p.team === state.kickoffTeam;
   const isCharging = isActive && state.isChargingShot;
   const isDiving = isGK && p.diveTimer > 0;
   const isSliding = p.tackleTimer > 0;
 
-  // Choose reactive live cartoon facial expression!
   let expression = 'neutral';
   if (isCelebrating) expression = 'laugh';
   else if (isConceding || p.stunTimer > 0) expression = 'dizzy';
-  else if (isDiving || (isGK && state.ball.isShot && Math.hypot(state.ball.x - p.x, state.ball.y - p.y) < 230)) {
+  else if (isDiving || (isGK && state.ball.isShot && Math.hypot(state.ball.x - p.x, state.ball.y - p.y) < 250)) {
     expression = 'shock';
   } else if (isCharging || p.kickAnimTimer > 0 || isSliding) {
     expression = 'fierce';
   }
 
   ctx.save();
-  ctx.translate(p.x, p.y);
+  ctx.translate(proj.sx, proj.sy);
+  ctx.scale(s, s);
 
-  // Soft inked ground contact shadow
-  ctx.fillStyle = 'rgba(36, 25, 20, 0.3)';
+  // Angled stadium cast shadow (longer in Golden Hour & Floodlight Night!)
+  const isNight = state.weather?.mode === 'night';
+  const isGolden = state.weather?.mode === 'golden';
+  const shadowOffX = isGolden ? 7 : isNight ? 4 : 2;
+  const shadowRx = isDiving || isSliding ? 22 : isGolden ? 17 : 14;
+  ctx.fillStyle = isNight ? 'rgba(8, 12, 24, 0.44)' : 'rgba(36, 25, 20, 0.34)';
   ctx.beginPath();
-  ctx.ellipse(1.5, 4, isDiving || isSliding ? 21 : 14, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(shadowOffX, 4, shadowRx, 7, isGolden ? 0.14 : 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (isDiving) {
-    const diveAngle = p.diveDirY > 0 ? 1.12 : -1.12;
-    const airLift = 11 * Math.sin((p.diveTimer / 0.36) * Math.PI);
+  // Comic sprint speed lines behind fast runners
+  if (speed > 215 && !isDiving && !isCelebrating) {
+    ctx.strokeStyle = 'rgba(255, 253, 248, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-dirSign * 14, -22);
+    ctx.lineTo(-dirSign * 26, -22);
+    ctx.moveTo(-dirSign * 12, -14);
+    ctx.lineTo(-dirSign * 23, -14);
+    ctx.stroke();
+  }
 
-    // Comic speed lines behind flying keeper
+  if (isDiving) {
+    const diveAngle = p.diveDirY > 0 ? 1.15 : -1.15;
+    const airLift = 12 * Math.sin((p.diveTimer / 0.36) * Math.PI);
+
     ctx.strokeStyle = CREAM_RIM;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(-5, -10 - p.diveDirY * 14);
-    ctx.lineTo(-5, -10 - p.diveDirY * 32);
+    ctx.lineTo(-5, -10 - p.diveDirY * 34);
     ctx.moveTo(5, -14 - p.diveDirY * 12);
-    ctx.lineTo(5, -14 - p.diveDirY * 28);
+    ctx.lineTo(5, -14 - p.diveDirY * 30);
     ctx.stroke();
 
     ctx.translate(0, -10 - airLift);
     ctx.rotate(diveAngle);
   } else {
-    const leanX = isSliding ? dirSign * 5 : (p.vx / 260) * 3;
-    const celebHop = isCelebrating ? Math.abs(Math.sin(state.simTime * 11 + p.index)) * 7 : 0;
+    const leanX = isSliding ? dirSign * 5 : (p.vx / 260) * 3.2;
+    const celebHop = isCelebrating ? Math.abs(Math.sin(state.simTime * 11 + p.index)) * 8 : 0;
     ctx.translate(leanX, -hop - celebHop + (isSliding ? 4 : 0));
   }
 
-  // Cream Paper Sticker Cutout Halo behind torso + bean head so character pops like a physical cutout!
+  // Cream Paper Sticker Cutout Halo behind torso + bean head
   ctx.fillStyle = CREAM_RIM;
   ctx.beginPath();
   ctx.ellipse(0, -17, 13.5, 12.5, 0, 0, Math.PI * 2);
@@ -374,7 +462,6 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   ctx.ellipse(0, -33, 13.8, 12.2, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Chunky brown cartoon legs & dark oval shoes
   const legSwing = stride * 7.2;
   let frontFootX = dirSign * legSwing;
   let frontFootY = 2 - Math.max(0, stride) * 3.4;
@@ -387,8 +474,8 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
     frontFootX = dirSign * 3;
     frontFootY = 2;
   } else if (p.kickAnimTimer > 0) {
-    frontFootX = dirSign * 13;
-    frontFootY = -3;
+    frontFootX = dirSign * 13.5;
+    frontFootY = -3.5;
     backFootX = -dirSign * 4;
     backFootY = 2;
   } else if (isSliding) {
@@ -408,14 +495,12 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   ctx.lineTo(frontFootX, frontFootY - 1);
   ctx.stroke();
 
-  // Small dark oval shoes
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.ellipse(backFootX + dirSign * 1.5, backFootY, 4.4, 2.7, 0, 0, Math.PI * 2);
   ctx.ellipse(frontFootX + dirSign * 1.5, frontFootY, 4.6, 2.7, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Chunky dark-brown cartoon arms
   const armSwing = -stride * 5.2;
   ctx.strokeStyle = LIMB_BROWN;
   ctx.lineWidth = 4.2;
@@ -423,14 +508,14 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   ctx.beginPath();
   if (isCelebrating) {
     ctx.moveTo(-8, -21);
-    ctx.lineTo(-14, -36 - Math.sin(state.simTime * 15) * 3);
+    ctx.lineTo(-14, -37 - Math.sin(state.simTime * 15) * 3);
     ctx.moveTo(8, -21);
-    ctx.lineTo(14, -36 - Math.cos(state.simTime * 15) * 3);
+    ctx.lineTo(14, -37 - Math.cos(state.simTime * 15) * 3);
   } else if (isDiving) {
     ctx.moveTo(-7, -21);
-    ctx.lineTo(-10, -45);
+    ctx.lineTo(-10, -46);
     ctx.moveTo(7, -21);
-    ctx.lineTo(10, -45);
+    ctx.lineTo(10, -46);
   } else if (isGK) {
     ctx.moveTo(-8, -20);
     ctx.lineTo(-13, -15);
@@ -444,26 +529,24 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   }
   ctx.stroke();
 
-  // Oversized cartoon goalie gloves or small dark hands
   if (isGK) {
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.8;
     const gxL = isDiving ? -10 : -13;
-    const gyL = isDiving ? -46 : -15;
+    const gyL = isDiving ? -47 : -15;
     const gxR = isDiving ? 10 : 13;
-    const gyR = isDiving ? -46 : -15;
+    const gyR = isDiving ? -47 : -15;
     ctx.beginPath();
-    ctx.arc(gxL, gyL, 4.4, 0, Math.PI * 2);
+    ctx.arc(gxL, gyL, 4.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(gxR, gyR, 4.4, 0, Math.PI * 2);
+    ctx.arc(gxR, gyR, 4.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
 
-  // Pear-shaped pill body with painted-on jersey & thick warm-brown ink outline
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(-7.5, -24);
@@ -475,14 +558,11 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   ctx.fillStyle = jerseyColor;
   ctx.fill();
 
-  // Clip jersey pattern & shorts cleanly inside pear pill body
   ctx.save();
   ctx.clip();
-  // Shorts band at bottom of pear torso
   ctx.fillStyle = shortsColor;
   ctx.fillRect(-12, -12.5, 24, 7);
 
-  // Team kit details (stitching / diagonal sash / collar trim based on club pattern)
   ctx.fillStyle = stripeColor;
   if (teamKit.pattern !== 'sash') {
     ctx.fillRect(-12, -24, 24, 3.6);
@@ -498,14 +578,12 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   }
   ctx.restore();
 
-  // Thick warm-brown brush outline around body
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   ctx.lineJoin = 'round';
   ctx.stroke();
   ctx.restore();
 
-  // Crisp jersey number on torso
   ctx.font = '900 10px "Arial Black", "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -515,16 +593,13 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   ctx.fillStyle = '#ffffff';
   ctx.fillText(String(p.num), 0, -17.5);
 
-  // ICONIC PURE-WHITE BEAN HEAD (slightly wider than tall, thick brush outline heavier at bottom, no nose!)
   const headX = 0;
   const headY = -33;
-  // Heavier bottom brush weight shadow arc
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.ellipse(headX, headY + 1.1, 11.4, 9.6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Pure white round bean head
   ctx.fillStyle = HEAD_WHITE;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.5;
@@ -533,16 +608,13 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
   ctx.fill();
   ctx.stroke();
 
-  // Subtle unlit bottom cheek shading so the bean head feels tactile
   ctx.fillStyle = 'rgba(218, 206, 188, 0.32)';
   ctx.beginPath();
   ctx.ellipse(headX, headY + 5.6, 7.6, 2.6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Expressive face (brows, eyes, mouth, traits)
   drawBeanFace(ctx, headX, headY, lookX, expression, p.trait, p.team);
 
-  // Active player gold comic pointer triangle above head
   if (isActive && !isDiving) {
     ctx.fillStyle = isCarrier ? '#ffb703' : '#fffdf8';
     ctx.strokeStyle = INK;
@@ -561,78 +633,84 @@ function drawBeanCutoutAthlete(ctx, p, state, isActive, isCarrier) {
 
 export function renderSoccerBall(ctx, state) {
   const ball = state.ball;
-  const liftY = ball.z * 0.9;
-  const scale = 1 + ball.z * 0.018;
-  const visualX = ball.x;
-  const visualY = ball.y - liftY;
+  const groundProj = projectPoint(ball.x, ball.y, 0);
+  const airProj = projectPoint(ball.x, ball.y, ball.z);
+  const scale = airProj.scale * (1 + ball.z * 0.015);
   const r = ball.radius * scale;
 
   ctx.save();
 
-  // 1. Inked ground shadow path & comic golden flight ribbon
+  // 1. 2.5D ground shadow path & sweeping golden Magnus flight ribbon!
   if (ball.trail.length > 2) {
     if (ball.isShot || ball.z > 8) {
-      ctx.strokeStyle = 'rgba(36, 25, 20, 0.22)';
-      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = 'rgba(20, 14, 12, 0.28)';
+      ctx.lineWidth = 5;
       ctx.lineCap = 'round';
       ctx.beginPath();
       for (let i = 0; i < ball.trail.length; i += 1) {
-        const pt = ball.trail[i];
-        if (i === 0) ctx.moveTo(pt.x, pt.y + 3);
-        else ctx.lineTo(pt.x, pt.y + 3);
+        const gp = projectPoint(ball.trail[i].x, ball.trail[i].y, 0);
+        if (i === 0) ctx.moveTo(gp.sx, gp.sy + 3);
+        else ctx.lineTo(gp.sx, gp.sy + 3);
       }
-      ctx.lineTo(ball.x, ball.y + 3);
+      ctx.lineTo(groundProj.sx, groundProj.sy + 3);
       ctx.stroke();
     }
 
     for (let i = 1; i < ball.trail.length; i += 1) {
-      const prev = ball.trail[i - 1];
-      const curr = ball.trail[i];
+      const prev = projectPoint(ball.trail[i - 1].x, ball.trail[i - 1].y, ball.trail[i - 1].z);
+      const curr = projectPoint(ball.trail[i].x, ball.trail[i].y, ball.trail[i].z);
       const ratio = i / ball.trail.length;
-      const isLoft = curr.z > 10 || ball.isShot;
+      const isLoft = ball.trail[i].z > 8 || ball.isShot;
       ctx.strokeStyle = isLoft
-        ? `rgba(255, 183, 3, ${(ratio * 0.85).toFixed(2)})`
-        : `rgba(255, 253, 248, ${(ratio * 0.65).toFixed(2)})`;
-      ctx.lineWidth = Math.max(2, ratio * (isLoft ? 11.5 : 7));
+        ? `rgba(255, 183, 3, ${(ratio * 0.92).toFixed(2)})`
+        : `rgba(255, 253, 248, ${(ratio * 0.72).toFixed(2)})`;
+      ctx.lineWidth = Math.max(2.2, ratio * (isLoft ? 13 : 7.5));
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(prev.x, prev.y - prev.z * 0.9);
-      ctx.lineTo(curr.x, curr.y - curr.z * 0.9);
+      ctx.moveTo(prev.sx, prev.sy);
+      ctx.lineTo(curr.sx, curr.sy);
       ctx.stroke();
+
+      // Inner glowing white core on booming curved shots!
+      if (isLoft && ratio > 0.35) {
+        ctx.strokeStyle = `rgba(255, 253, 248, ${(ratio * 0.72).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.2, ratio * 5);
+        ctx.stroke();
+      }
     }
   }
 
   // 2. Separated ground shadow on grass
-  const shadowScale = Math.max(0.5, 1 - ball.z * 0.0065);
-  const shadowAlpha = Math.max(0.24, 0.48 - ball.z * 0.004);
-  const shadowX = ball.x + ball.z * 0.22 + 2;
-  const shadowY = ball.y + 4;
-  ctx.fillStyle = `rgba(36, 25, 20, ${shadowAlpha.toFixed(2)})`;
+  const shadowScale = Math.max(0.48, 1 - ball.z * 0.0065) * groundProj.scale;
+  const shadowAlpha = Math.max(0.24, 0.5 - ball.z * 0.004);
+  const shadowX = groundProj.sx + ball.z * 0.26 + 2;
+  const shadowY = groundProj.sy + 4;
+  ctx.fillStyle = `rgba(24, 16, 12, ${shadowAlpha.toFixed(2)})`;
   ctx.beginPath();
-  ctx.ellipse(shadowX, shadowY, ball.radius * 1.2 * shadowScale, ball.radius * 0.72 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(shadowX, shadowY, ball.radius * 1.25 * shadowScale, ball.radius * 0.72 * shadowScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // 3. Elevation dashed cue & sticker glow when soaring high
-  if (ball.z > 12) {
-    ctx.strokeStyle = INK;
+  // 3. Elevation dashed cue & cream sticker halo when soaring high
+  if (ball.z > 10) {
+    ctx.strokeStyle = 'rgba(36, 25, 20, 0.75)';
     ctx.lineWidth = 1.8;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.moveTo(shadowX, shadowY);
-    ctx.lineTo(visualX, visualY + r);
+    ctx.lineTo(airProj.sx, airProj.sy + r);
     ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.fillStyle = CREAM_RIM;
     ctx.beginPath();
-    ctx.arc(visualX, visualY, r + 3.2, 0, Math.PI * 2);
+    ctx.arc(airProj.sx, airProj.sy, r + 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // 4. Inked Soccer Ball with elastic Squash & Stretch!
-  ctx.translate(visualX, visualY);
+  ctx.translate(airProj.sx, airProj.sy);
   const speed = Math.hypot(ball.vx, ball.vy);
-  const stretch = Math.min(0.24, (ball.impactSquash || 0) * 0.65 + (speed > 460 ? 0.09 : 0));
+  const stretch = Math.min(0.25, (ball.impactSquash || 0) * 0.65 + (speed > 460 ? 0.1 : 0));
   if (stretch > 0.01 && speed > 40) {
     const flightAngle = Math.atan2(ball.vy - ball.vz * 0.45, ball.vx);
     ctx.rotate(flightAngle);
@@ -670,7 +748,6 @@ export function renderSoccerBall(ctx, state) {
   }
   ctx.restore();
 
-  // Thick warm-ink ball outline
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.4;
   ctx.beginPath();
@@ -689,20 +766,20 @@ export function renderPlayers(ctx, state) {
 }
 
 function drawComicBurstPopup(ctx, pop) {
+  const proj = projectPoint(pop.x, pop.y, 18);
   const progress = 1 - pop.life / pop.maxLife;
-  const scale = progress < 0.22 ? 0.65 + (progress / 0.22) * 0.45 : 1.05 - progress * 0.1;
+  const scale = (progress < 0.22 ? 0.65 + (progress / 0.22) * 0.45 : 1.05 - progress * 0.1) * proj.scale;
   const alpha = pop.life < 0.15 ? pop.life / 0.15 : 1;
 
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.translate(pop.x, pop.y);
+  ctx.translate(proj.sx, proj.sy);
   ctx.rotate(pop.rot);
   ctx.scale(scale, scale);
 
-  // Jagged comic starburst badge
   const spikes = 10;
-  const outerR = 30;
-  const innerR = 20;
+  const outerR = 32;
+  const innerR = 21;
   ctx.fillStyle = pop.bgColor;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
@@ -711,7 +788,7 @@ function drawComicBurstPopup(ctx, pop) {
   for (let i = 0; i < spikes * 2; i += 1) {
     const rad = i % 2 === 0 ? outerR : innerR;
     const ang = (i * Math.PI) / spikes;
-    const x = Math.cos(ang) * rad * 1.25;
+    const x = Math.cos(ang) * rad * 1.32;
     const y = Math.sin(ang) * rad * 0.72;
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
@@ -720,7 +797,7 @@ function drawComicBurstPopup(ctx, pop) {
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = '900 13px "Arial Black", "Impact", system-ui, sans-serif';
+  ctx.font = '900 12.5px "Arial Black", "Impact", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = pop.textColor;
@@ -733,13 +810,15 @@ export function renderParticles(ctx, state) {
   for (let i = 0; i < state.particles.length; i += 1) {
     const pt = state.particles[i];
     const alpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+    const proj = pt.kind === 'confetti' ? { sx: pt.x, sy: pt.y, scale: 1 } : projectPoint(pt.x, pt.y, 2);
+
     ctx.save();
     ctx.globalAlpha = alpha;
     if (pt.kind === 'ring') {
       ctx.strokeStyle = INK;
       ctx.lineWidth = 4.2 * alpha;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+      ctx.ellipse(proj.sx, proj.sy, pt.size * proj.scale, pt.size * proj.scale * 0.78, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = pt.color;
       ctx.lineWidth = 2.2 * alpha;
@@ -748,7 +827,7 @@ export function renderParticles(ctx, state) {
       ctx.fillStyle = pt.color;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.1;
-      ctx.translate(pt.x, pt.y);
+      ctx.translate(proj.sx, proj.sy);
       ctx.rotate(pt.rot);
       ctx.fillRect(-pt.size * 0.5, -pt.size * 0.3, pt.size, pt.size * 0.6);
       ctx.strokeRect(-pt.size * 0.5, -pt.size * 0.3, pt.size, pt.size * 0.6);
@@ -756,7 +835,7 @@ export function renderParticles(ctx, state) {
       ctx.fillStyle = pt.color;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1;
-      ctx.translate(pt.x, pt.y);
+      ctx.translate(proj.sx, proj.sy);
       ctx.rotate(pt.rot);
       ctx.fillRect(-pt.size * 0.5, -1.4, pt.size, 2.8);
       ctx.strokeRect(-pt.size * 0.5, -1.4, pt.size, 2.8);
@@ -765,14 +844,13 @@ export function renderParticles(ctx, state) {
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2);
+      ctx.arc(proj.sx, proj.sy, pt.size * (0.5 + 0.5 * alpha) * proj.scale, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // Render Rickstyle comic impact starbursts (`BOOM!`, `SAVE!`, `YOINK!`, `CLANG!`)
   if (state.comicPopups) {
     for (let i = 0; i < state.comicPopups.length; i += 1) {
       drawComicBurstPopup(ctx, state.comicPopups[i]);

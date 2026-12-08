@@ -4,6 +4,8 @@ import { DIFFICULTY_PROFILES, PHYSICS, PITCH, TEAMS } from './config.js';
 import { showBanner, spawnComicPopup, spawnShotBurst } from './match-state.js';
 import { executePass, updatePlayerLocomotion } from './player-physics.js';
 import { kickBall } from './ball-physics.js';
+import { bumpPlayerRating } from './match-analytics.js';
+import { triggerPhotographerFlashes } from './weather-lighting.js';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -66,6 +68,8 @@ export function updateGoalkeeperAI(state, dt, callbacks = {}) {
         state.lastTouchTeam = gk.team;
         state.lastTouchPlayer = gk;
         state.stats[gk.team].saves += 1;
+        bumpPlayerRating(state, gk.id, 0.55);
+        triggerPhotographerFlashes(state, 3, isHome ? 'left' : 'right');
         state.crowdExcitement = Math.min(0.95, state.crowdExcitement + 0.35);
         state.cameraShake = Math.max(state.cameraShake, 4.5);
         spawnShotBurst(state, ball.x, ball.y, gk.team);
@@ -84,6 +88,7 @@ export function updateGoalkeeperAI(state, dt, callbacks = {}) {
         ball.vz = 0;
         if (ballSpeed > 180) {
           state.stats[gk.team].saves += 1;
+          bumpPlayerRating(state, gk.id, 0.35);
           if (callbacks.onSave) callbacks.onSave();
         }
       }

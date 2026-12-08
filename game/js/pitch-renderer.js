@@ -1,7 +1,9 @@
-// Rickstyle hand-inked 3D diorama stadium renderer: sunlit mowed turf, inked terraces, bean-head crowd, 3D inked goals, and comic radar.
+// Rickstyle 2.5D broadcast diorama stadium renderer: atmospheric sky, tiered stands, corner floodlights, dugouts, photographers, 3D goals, and radar.
 
 import { ADVERTISING_BOARDS, PITCH, TEAMS, VIEWPORT } from './config.js';
 import { createSeededRng } from './random.js';
+import { BROADCAST_BOUNDS, projectPoint, traceProjectedArc, traceProjectedPolyline } from './broadcast-camera.js';
+import { getAtmospherePreset } from './weather-lighting.js';
 
 const INK = '#241914';
 const CREAM = '#faf4e6';
@@ -16,232 +18,533 @@ function createBeanCrowdSeats() {
       const team = isHome ? TEAMS.home.kit : TEAMS.away.kit;
       const roll = rng.next();
       let shirt = '#64748b';
-      if (roll < 0.5) shirt = team.crowdPrimary;
-      else if (roll < 0.76) shirt = team.crowdAccent;
-      else if (roll < 0.9) shirt = '#f4a261';
+      if (roll < 0.52) shirt = team.crowdPrimary;
+      else if (roll < 0.78) shirt = team.crowdAccent;
+      else if (roll < 0.91) shirt = '#f4a261';
       seats.push({
-        x: x + rng.range(-1.8, 1.8),
-        y: yPos + rng.range(-1.2, 1.2),
+        x: x + rng.range(-1.6, 1.6),
+        y: yPos + rng.range(-1.0, 1.0),
         shirt,
         phase: rng.range(0, Math.PI * 2),
-        hasScarf: rng.next() < 0.3,
+        hasScarf: rng.next() < 0.32,
         scarfColor: team.crowdAccent,
         row: rowIndex,
+        tier: 'far',
       });
     }
   }
 
-  // Top inked stands flanking scoreboard & top-right toolbar bay
+  // Tiered far grandstand flanking the central press box / scoreboard
   for (let r = 0; r < 3; r += 1) {
-    const y = 18 + r * 17;
-    addRow(86, 420, y, 17, r, 0.86);
-    addRow(860, 1102, y, 17, r, 0.14);
+    const y = 78 + r * 17;
+    addRow(156, 424, y, 16, r, 0.88);
+    addRow(856, 1124, y, 16, r, 0.12);
   }
 
-  // Bottom stands flanking the hand-inked tactical radar cleanly between HUD cards
-  for (let r = 0; r < 3; r += 1) {
-    const y = PITCH.bottom + 34 + r * 16;
-    addRow(234, 408, y, 17, r, 0.86);
-    addRow(576, 668, y, 17, r, 0.14);
+  // Bottom stands cleanly flanking the tactical radar between HUD cards
+  for (let r = 0; r < 2; r += 1) {
+    const y = 664 + r * 18;
+    addRow(236, 404, y, 17, r, 0.86);
+    addRow(580, 666, y, 17, r, 0.14);
   }
 
-  // Left & right ultras terraces behind goals
-  for (let c = 0; c < 2; c += 1) {
-    const lx = 19 + c * 18;
-    const rx = VIEWPORT.width - 19 - c * 18;
-    for (let y = PITCH.top + 8; y <= PITCH.bottom - 8; y += 18) {
-      if (Math.abs(y - PITCH.centerY) < PITCH.goalWidth * 0.5 + 24) continue;
-      seats.push({
-        x: lx,
-        y: y + rng.range(-1.8, 1.8),
-        shirt: rng.next() < 0.72 ? TEAMS.home.kit.crowdPrimary : TEAMS.home.kit.crowdAccent,
-        phase: rng.range(0, Math.PI * 2),
-        hasScarf: rng.next() < 0.38,
-        scarfColor: TEAMS.home.kit.crowdAccent,
-        row: c,
-      });
-      seats.push({
-        x: rx,
-        y: y + rng.range(-1.8, 1.8),
-        shirt: rng.next() < 0.72 ? TEAMS.away.kit.crowdPrimary : TEAMS.away.kit.crowdAccent,
-        phase: rng.range(0, Math.PI * 2),
-        hasScarf: rng.next() < 0.38,
-        scarfColor: TEAMS.away.kit.crowdAccent,
-        row: c,
-      });
+  // Perspective-angled left & right ultras terraces behind goals
+  for (let row = 0; row < 2; row += 1) {
+    for (let i = 0; i < 16; i += 1) {
+      const v = i / 15;
+      const wy = PITCH.top + 12 + v * (PITCH.height - 24);
+      if (Math.abs(wy - PITCH.centerY) < PITCH.goalWidth * 0.5 + 26) continue;
+      const lp = projectPoint(PITCH.left - 70 - row * 22, wy, 0);
+      const rp = projectPoint(PITCH.right + 70 + row * 22, wy, 0);
+      if (lp.sx > 12) {
+        seats.push({
+          x: lp.sx + rng.range(-1.2, 1.2),
+          y: lp.sy + rng.range(-1.2, 1.2),
+          shirt: rng.next() < 0.72 ? TEAMS.home.kit.crowdPrimary : TEAMS.home.kit.crowdAccent,
+          phase: rng.range(0, Math.PI * 2),
+          hasScarf: rng.next() < 0.36,
+          scarfColor: TEAMS.home.kit.crowdAccent,
+          row,
+          tier: 'side',
+        });
+      }
+      if (rp.sx < VIEWPORT.width - 12) {
+        seats.push({
+          x: rp.sx + rng.range(-1.2, 1.2),
+          y: rp.sy + rng.range(-1.2, 1.2),
+          shirt: rng.next() < 0.72 ? TEAMS.away.kit.crowdPrimary : TEAMS.away.kit.crowdAccent,
+          phase: rng.range(0, Math.PI * 2),
+          hasScarf: rng.next() < 0.36,
+          scarfColor: TEAMS.away.kit.crowdAccent,
+          row,
+          tier: 'side',
+        });
+      }
     }
   }
 
   return seats;
 }
 
-function buildHandInkedStadiumLayer() {
+function drawSkyBackdrop(ctx, mode) {
+  const skyH = 74;
+  const grad = ctx.createLinearGradient(0, 0, 0, skyH);
+  if (mode === 'night') {
+    grad.addColorStop(0, '#090f24');
+    grad.addColorStop(0.55, '#16254c');
+    grad.addColorStop(1, '#263b69');
+  } else if (mode === 'rain') {
+    grad.addColorStop(0, '#1e293b');
+    grad.addColorStop(0.6, '#334155');
+    grad.addColorStop(1, '#475569');
+  } else if (mode === 'daylight') {
+    grad.addColorStop(0, '#38bdf8');
+    grad.addColorStop(0.65, '#93c5fd');
+    grad.addColorStop(1, '#e0f2fe');
+  } else {
+    // Signature Golden Hour sunset sky!
+    grad.addColorStop(0, '#302b5e');
+    grad.addColorStop(0.38, '#8d4365');
+    grad.addColorStop(0.72, '#e88255');
+    grad.addColorStop(1, '#ffd584');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, VIEWPORT.width, skyH);
+
+  // Subtle stylized sky details (stars at night, warm sunset sun/clouds in golden hour)
+  const rng = createSeededRng(7711);
+  if (mode === 'night') {
+    ctx.fillStyle = 'rgba(255, 253, 240, 0.72)';
+    for (let i = 0; i < 42; i += 1) {
+      const sx = rng.range(20, VIEWPORT.width - 20);
+      const sy = rng.range(6, 46);
+      const r = rng.range(0.7, 1.6);
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (mode === 'golden') {
+    // Glowing low sun peeking above the left-center roof horizon
+    const sunGrad = ctx.createRadialGradient(310, 56, 8, 310, 56, 130);
+    sunGrad.addColorStop(0, 'rgba(255, 248, 210, 0.85)');
+    sunGrad.addColorStop(0.35, 'rgba(255, 198, 112, 0.42)');
+    sunGrad.addColorStop(1, 'rgba(255, 160, 90, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(140, 0, 340, skyH);
+
+    // Inked wispy sunset clouds
+    ctx.fillStyle = 'rgba(255, 232, 190, 0.34)';
+    for (const [cx, cy, cw] of [
+      [210, 26, 95],
+      [980, 22, 110],
+      [1130, 36, 80],
+    ]) {
+      ctx.beginPath();
+      ctx.roundRect(cx, cy, cw, 11, 6);
+      ctx.fill();
+    }
+  } else if (mode === 'daylight') {
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.75)';
+    for (const [cx, cy, cw] of [
+      [180, 20, 90],
+      [340, 32, 72],
+      [960, 18, 105],
+      [1120, 30, 75],
+    ]) {
+      ctx.beginPath();
+      ctx.roundRect(cx, cy, cw, 12, 6);
+      ctx.fill();
+    }
+  }
+}
+
+function drawFloodlightTower(ctx, baseX, baseY, leanDir, preset) {
+  ctx.save();
+  const topX = baseX + leanDir * 24;
+  const topY = 14;
+
+  // Steel lattice tower legs
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(baseX - 10, baseY);
+  ctx.lineTo(topX - 4, topY + 12);
+  ctx.moveTo(baseX + 10, baseY);
+  ctx.lineTo(topX + 4, topY + 12);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Cross-bracing rungs
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.8;
+  for (let i = 1; i <= 4; i += 1) {
+    const t = i / 5;
+    const y = baseY + (topY + 12 - baseY) * t;
+    const xL = baseX - 10 + (topX - 4 - (baseX - 10)) * t;
+    const xR = baseX + 10 + (topX + 4 - (baseX + 10)) * t;
+    ctx.beginPath();
+    ctx.moveTo(xL, y);
+    ctx.lineTo(xR, y);
+    ctx.stroke();
+  }
+
+  // Light head panel housing
+  const headW = 42;
+  const headH = 18;
+  ctx.translate(topX, topY + 8);
+  ctx.rotate(leanDir * 0.16);
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(-headW * 0.5, -headH * 0.5, headW, headH, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // 2x4 glowing halogen bulbs
+  for (let r = 0; r < 2; r += 1) {
+    for (let c = 0; c < 4; c += 1) {
+      const bx = -13.5 + c * 9;
+      const by = -3.8 + r * 7.6;
+      ctx.fillStyle = preset.floodlightsOn ? preset.floodlightCore : '#cbd5e1';
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Warm bulb halo bloom when floodlights are active
+  if (preset.floodlightsOn) {
+    const bloom = ctx.createRadialGradient(0, 0, 4, 0, 0, 48);
+    bloom.addColorStop(0, preset.floodlightColor);
+    bloom.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    ctx.fillStyle = bloom;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function buildHandInkedStadiumLayer(mode) {
+  const preset = getAtmospherePreset({ mode });
   const offscreen = document.createElement('canvas');
   offscreen.width = VIEWPORT.width;
   offscreen.height = VIEWPORT.height;
   const ctx = offscreen.getContext('2d');
 
-  // Warm kraft-cardboard & sunlit parchment stadium diorama backdrop
-  ctx.fillStyle = '#d6c1a3';
-  ctx.fillRect(0, 0, VIEWPORT.width, VIEWPORT.height);
+  // 1. Atmospheric sky strip at the top horizon
+  drawSkyBackdrop(ctx, mode);
 
-  // Warm sandstone concrete grandstands around all four sides
-  ctx.fillStyle = '#c5ab87';
-  ctx.fillRect(0, 0, VIEWPORT.width, PITCH.top - 22);
-  ctx.fillRect(0, PITCH.bottom + 18, VIEWPORT.width, VIEWPORT.height - (PITCH.bottom + 18));
-  ctx.fillRect(0, PITCH.top - 22, PITCH.left - 44, PITCH.height + 40);
-  ctx.fillRect(PITCH.right + 44, PITCH.top - 22, VIEWPORT.width - (PITCH.right + 44), PITCH.height + 40);
+  // 2. Main stadium masonry & tiered grandstand bowl backdrop
+  ctx.fillStyle = preset.standsBg;
+  ctx.fillRect(0, 62, VIEWPORT.width, VIEWPORT.height - 62);
 
-  // Hand-inked terrace step lines & subtle crosshatching
-  ctx.strokeStyle = 'rgba(36, 25, 20, 0.22)';
+  // Architectural roof fascia along the far grandstand
+  ctx.fillStyle = preset.pressBox;
+  ctx.fillRect(108, 42, VIEWPORT.width - 216, 22);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.strokeRect(108, 42, VIEWPORT.width - 216, 22);
+
+  // Roof support trusses
+  ctx.strokeStyle = 'rgba(36, 25, 20, 0.35)';
+  ctx.lineWidth = 2;
+  for (let tx = 148; tx <= VIEWPORT.width - 148; tx += 64) {
+    ctx.beginPath();
+    ctx.moveTo(tx, 42);
+    ctx.lineTo(tx, 64);
+    ctx.stroke();
+  }
+
+  // Far grandstand tiered concrete terrace steps
+  ctx.fillStyle = preset.standsWall;
+  ctx.fillRect(132, 64, VIEWPORT.width - 264, 72);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.4;
+  ctx.strokeRect(132, 64, VIEWPORT.width - 264, 72);
+
+  ctx.strokeStyle = 'rgba(36, 25, 20, 0.28)';
   ctx.lineWidth = 1.6;
   for (let r = 0; r < 3; r += 1) {
     ctx.beginPath();
-    ctx.moveTo(64, 27 + r * 17);
-    ctx.lineTo(1124, 27 + r * 17);
+    ctx.moveTo(132, 85 + r * 17);
+    ctx.lineTo(VIEWPORT.width - 132, 85 + r * 17);
     ctx.stroke();
   }
+
+  // Central inked Press Gantry behind Scoreboard
+  ctx.fillStyle = preset.pressBox;
+  ctx.fillRect(434, 24, 412, 110);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.strokeRect(434, 24, 412, 110);
+
+  // Subtle architectural crosshatching on upper masonry
   ctx.strokeStyle = 'rgba(36, 25, 20, 0.08)';
   ctx.lineWidth = 1;
-  for (let hx = -100; hx < VIEWPORT.width + 100; hx += 18) {
+  for (let hx = 132; hx < VIEWPORT.width - 132; hx += 18) {
     ctx.beginPath();
-    ctx.moveTo(hx, 0);
-    ctx.lineTo(hx + 45, PITCH.top - 22);
+    ctx.moveTo(hx, 64);
+    ctx.lineTo(hx + 24, 134);
     ctx.stroke();
   }
 
-  // Inked press-box bay behind top scoreboard
-  ctx.fillStyle = '#b49771';
-  ctx.fillRect(434, 0, 412, PITCH.top - 24);
+  // 3. Architectural angled side-stand concrete terraces framing left & right wings
+  const leftStandOuterTL = { sx: 6, sy: 152 };
+  const leftStandInnerTL = projectPoint(PITCH.left - 60, PITCH.top - 22, 0);
+  const leftStandInnerBL = projectPoint(PITCH.left - 60, PITCH.bottom + 20, 0);
+  const leftStandOuterBL = { sx: 6, sy: 634 };
+  ctx.fillStyle = preset.standsWall;
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 2.4;
-  ctx.strokeRect(434, 2, 412, PITCH.top - 26);
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(leftStandOuterTL.sx, leftStandOuterTL.sy);
+  ctx.lineTo(leftStandInnerTL.sx, leftStandInnerTL.sy);
+  ctx.lineTo(leftStandInnerBL.sx, leftStandInnerBL.sy);
+  ctx.lineTo(leftStandOuterBL.sx, leftStandOuterBL.sy);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 
-  // Outer inked wall framing the sunlit stadium bowl
-  const apronPadX = 48;
-  const apronPadY = 22;
-  const bowlX = PITCH.left - apronPadX;
-  const bowlY = PITCH.top - apronPadY;
-  const bowlW = PITCH.width + apronPadX * 2;
-  const bowlH = PITCH.height + apronPadY * 2;
+  const rightStandOuterTR = { sx: VIEWPORT.width - 6, sy: 152 };
+  const rightStandInnerTR = projectPoint(PITCH.right + 60, PITCH.top - 22, 0);
+  const rightStandInnerBR = projectPoint(PITCH.right + 60, PITCH.bottom + 20, 0);
+  const rightStandOuterBR = { sx: VIEWPORT.width - 6, sy: 634 };
+  ctx.beginPath();
+  ctx.moveTo(rightStandInnerTR.sx, rightStandInnerTR.sy);
+  ctx.lineTo(rightStandOuterTR.sx, rightStandOuterTR.sy);
+  ctx.lineTo(rightStandOuterBR.sx, rightStandOuterBR.sy);
+  ctx.lineTo(rightStandInnerBR.sx, rightStandInnerBR.sy);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 
-  ctx.fillStyle = '#3b8242';
-  ctx.fillRect(bowlX, bowlY, bowlW, bowlH);
+  // Perspective-projected green stadium bowl apron
+  const apronTL = projectPoint(PITCH.left - 58, PITCH.top - 26, 0);
+  const apronTR = projectPoint(PITCH.right + 58, PITCH.top - 26, 0);
+  const apronBR = projectPoint(PITCH.right + 58, PITCH.bottom + 24, 0);
+  const apronBL = projectPoint(PITCH.left - 58, PITCH.bottom + 24, 0);
+
+  ctx.fillStyle = preset.apronGreen;
+  ctx.beginPath();
+  ctx.moveTo(apronTL.sx, apronTL.sy);
+  ctx.lineTo(apronTR.sx, apronTR.sy);
+  ctx.lineTo(apronBR.sx, apronBR.sy);
+  ctx.lineTo(apronBL.sx, apronBL.sy);
+  ctx.closePath();
+  ctx.fill();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.2;
-  ctx.strokeRect(bowlX, bowlY, bowlW, bowlH);
+  ctx.stroke();
 
-  // Vibrant sunlit meadow mowed stripes (bright, warm storybook grass!)
+  // 4. 2.5D Perspective foreshortened mowed turf stripes (12 crisp converging trapezoids!)
   const stripeCount = 12;
   const stripeW = PITCH.width / stripeCount;
   for (let i = 0; i < stripeCount; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? '#5bb450' : '#4fa346';
-    ctx.fillRect(PITCH.left + i * stripeW, PITCH.top, stripeW + 0.5, PITCH.height);
-  }
-  // Subtle cross-mow sunlit bands
-  const bandH = PITCH.height / 6;
-  for (let j = 0; j < 6; j += 1) {
-    if (j % 2 === 0) {
-      ctx.fillStyle = 'rgba(255, 252, 220, 0.055)';
-      ctx.fillRect(PITCH.left, PITCH.top + j * bandH, PITCH.width, bandH);
-    }
+    const x0 = PITCH.left + i * stripeW;
+    const x1 = x0 + stripeW + 0.6;
+    const pTL = projectPoint(x0, PITCH.top, 0);
+    const pTR = projectPoint(x1, PITCH.top, 0);
+    const pBR = projectPoint(x1, PITCH.bottom, 0);
+    const pBL = projectPoint(x0, PITCH.bottom, 0);
+    ctx.fillStyle = i % 2 === 0 ? preset.grassLight : preset.grassDark;
+    ctx.beginPath();
+    ctx.moveTo(pTL.sx, pTL.sy);
+    ctx.lineTo(pTR.sx, pTR.sy);
+    ctx.lineTo(pBR.sx, pBR.sy);
+    ctx.lineTo(pBL.sx, pBL.sy);
+    ctx.closePath();
+    ctx.fill();
   }
 
-  // Hand-drawn ink grass tufts & warm paper speckle across the turf
+  // Cross-mow horizontal bands in perspective
+  const bandCount = 6;
+  const bandH = PITCH.height / bandCount;
+  for (let j = 0; j < bandCount; j += 1) {
+    if (j % 2 !== 0) continue;
+    const y0 = PITCH.top + j * bandH;
+    const y1 = y0 + bandH;
+    const pTL = projectPoint(PITCH.left, y0, 0);
+    const pTR = projectPoint(PITCH.right, y0, 0);
+    const pBR = projectPoint(PITCH.right, y1, 0);
+    const pBL = projectPoint(PITCH.left, y1, 0);
+    ctx.fillStyle = 'rgba(255, 252, 220, 0.05)';
+    ctx.beginPath();
+    ctx.moveTo(pTL.sx, pTL.sy);
+    ctx.lineTo(pTR.sx, pTR.sy);
+    ctx.lineTo(pBR.sx, pBR.sy);
+    ctx.lineTo(pBL.sx, pBL.sy);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Hand-drawn ink grass tufts across the perspective turf
   const tuftRng = createSeededRng(4242);
   ctx.strokeStyle = 'rgba(36, 25, 20, 0.14)';
   ctx.lineWidth = 1.2;
-  for (let i = 0; i < 95; i += 1) {
-    const gx = tuftRng.range(PITCH.left + 12, PITCH.right - 12);
-    const gy = tuftRng.range(PITCH.top + 12, PITCH.bottom - 12);
+  for (let i = 0; i < 90; i += 1) {
+    const gx = tuftRng.range(PITCH.left + 14, PITCH.right - 14);
+    const gy = tuftRng.range(PITCH.top + 14, PITCH.bottom - 14);
+    const pt = projectPoint(gx, gy, 0);
     ctx.beginPath();
-    ctx.moveTo(gx, gy);
-    ctx.lineTo(gx - 2.5, gy - 4.5);
-    ctx.moveTo(gx, gy);
-    ctx.lineTo(gx + 2.5, gy - 4);
+    ctx.moveTo(pt.sx, pt.sy);
+    ctx.lineTo(pt.sx - 2.3 * pt.scale, pt.sy - 4.2 * pt.scale);
+    ctx.moveTo(pt.sx, pt.sy);
+    ctx.lineTo(pt.sx + 2.3 * pt.scale, pt.sy - 3.8 * pt.scale);
     ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(255, 248, 220, 0.065)';
-  for (let i = 0; i < 1200; i += 1) {
-    ctx.fillRect(tuftRng.range(bowlX, bowlX + bowlW), tuftRng.range(bowlY, bowlY + bowlH), 2, 2);
-  }
 
-  // Subtle worn clay/earth patina inside both goal mouths
+  // Subtle worn clay patina inside both goal mouths
   for (const gx of [PITCH.left + 20, PITCH.right - 20]) {
-    const wear = ctx.createRadialGradient(gx, PITCH.centerY, 6, gx, PITCH.centerY, 48);
+    const pt = projectPoint(gx, PITCH.centerY, 0);
+    const wear = ctx.createRadialGradient(pt.sx, pt.sy, 5, pt.sx, pt.sy, 44);
     wear.addColorStop(0, 'rgba(186, 152, 92, 0.34)');
     wear.addColorStop(1, 'rgba(186, 152, 92, 0)');
     ctx.fillStyle = wear;
     ctx.beginPath();
-    ctx.arc(gx, PITCH.centerY, 48, 0, Math.PI * 2);
+    ctx.ellipse(pt.sx, pt.sy, 42, 34, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Warm golden-key sunlight wash (bright top-left key + soft warm shadows)
-  const sunlight = ctx.createRadialGradient(
-    PITCH.centerX - 80,
-    PITCH.centerY - 90,
-    80,
-    PITCH.centerX,
-    PITCH.centerY,
-    700
+  // Ambient directional lighting gradient across the turf bowl
+  const bowlGrad = ctx.createRadialGradient(
+    VIEWPORT.width * 0.46,
+    BROADCAST_BOUNDS.farY + 120,
+    70,
+    VIEWPORT.width * 0.5,
+    390,
+    660
   );
-  sunlight.addColorStop(0, 'rgba(255, 249, 206, 0.15)');
-  sunlight.addColorStop(0.65, 'rgba(255, 249, 206, 0)');
-  sunlight.addColorStop(1, 'rgba(36, 25, 20, 0.14)');
-  ctx.fillStyle = sunlight;
-  ctx.fillRect(bowlX, bowlY, bowlW, bowlH);
+  bowlGrad.addColorStop(0, preset.sunTint);
+  bowlGrad.addColorStop(0.62, 'rgba(0, 0, 0, 0)');
+  bowlGrad.addColorStop(1, preset.shadowTint);
+  ctx.fillStyle = bowlGrad;
+  ctx.beginPath();
+  ctx.moveTo(apronTL.sx, apronTL.sy);
+  ctx.lineTo(apronTR.sx, apronTR.sy);
+  ctx.lineTo(apronBR.sx, apronBR.sy);
+  ctx.lineTo(apronBL.sx, apronBL.sy);
+  ctx.closePath();
+  ctx.fill();
 
-  // Crisp chalk pitch markings with subtle dark-ink under-stroke for hand-inked pop!
+  // 5. Crisp 2.5D perspective chalk pitch markings with hand-inked under-stroke
   function strokeChalk(drawPath) {
-    ctx.strokeStyle = 'rgba(36, 25, 20, 0.35)';
-    ctx.lineWidth = 4.6;
+    ctx.strokeStyle = 'rgba(36, 25, 20, 0.38)';
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
     drawPath();
     ctx.stroke();
 
     ctx.strokeStyle = '#fffdf8';
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     drawPath();
     ctx.stroke();
   }
 
+  // Outer pitch rectangle + halfway line
   strokeChalk(() => {
-    ctx.rect(PITCH.left, PITCH.top, PITCH.width, PITCH.height);
-    ctx.moveTo(PITCH.centerX, PITCH.top);
-    ctx.lineTo(PITCH.centerX, PITCH.bottom);
+    traceProjectedPolyline(
+      ctx,
+      [
+        { x: PITCH.left, y: PITCH.top },
+        { x: PITCH.right, y: PITCH.top },
+        { x: PITCH.right, y: PITCH.bottom },
+        { x: PITCH.left, y: PITCH.bottom },
+      ],
+      true
+    );
+    traceProjectedPolyline(ctx, [
+      { x: PITCH.centerX, y: PITCH.top },
+      { x: PITCH.centerX, y: PITCH.bottom },
+    ]);
   });
 
+  // Perspective center circle
   strokeChalk(() => {
-    ctx.arc(PITCH.centerX, PITCH.centerY, PITCH.centerCircleRadius, 0, Math.PI * 2);
+    traceProjectedArc(ctx, PITCH.centerX, PITCH.centerY, PITCH.centerCircleRadius, 0, Math.PI * 2, 48);
   });
 
   const penTop = PITCH.centerY - PITCH.penaltyBoxHeight * 0.5;
+  const penBot = PITCH.centerY + PITCH.penaltyBoxHeight * 0.5;
   const goalBoxTop = PITCH.centerY - PITCH.goalBoxHeight * 0.5;
+  const goalBoxBot = PITCH.centerY + PITCH.goalBoxHeight * 0.5;
   const arcRadius = 70;
   const dxArc = PITCH.penaltyBoxWidth - PITCH.penaltySpotOffset;
   const arcHalfAngle = Math.acos(dxArc / arcRadius);
 
+  // Left & Right penalty boxes + 6-yard goal boxes
   strokeChalk(() => {
-    ctx.rect(PITCH.left, penTop, PITCH.penaltyBoxWidth, PITCH.penaltyBoxHeight);
-    ctx.rect(PITCH.left, goalBoxTop, PITCH.goalBoxWidth, PITCH.goalBoxHeight);
-    ctx.rect(PITCH.right - PITCH.penaltyBoxWidth, penTop, PITCH.penaltyBoxWidth, PITCH.penaltyBoxHeight);
-    ctx.rect(PITCH.right - PITCH.goalBoxWidth, goalBoxTop, PITCH.goalBoxWidth, PITCH.goalBoxHeight);
+    traceProjectedPolyline(
+      ctx,
+      [
+        { x: PITCH.left, y: penTop },
+        { x: PITCH.left + PITCH.penaltyBoxWidth, y: penTop },
+        { x: PITCH.left + PITCH.penaltyBoxWidth, y: penBot },
+        { x: PITCH.left, y: penBot },
+      ],
+      false
+    );
+    traceProjectedPolyline(
+      ctx,
+      [
+        { x: PITCH.left, y: goalBoxTop },
+        { x: PITCH.left + PITCH.goalBoxWidth, y: goalBoxTop },
+        { x: PITCH.left + PITCH.goalBoxWidth, y: goalBoxBot },
+        { x: PITCH.left, y: goalBoxBot },
+      ],
+      false
+    );
+    traceProjectedPolyline(
+      ctx,
+      [
+        { x: PITCH.right, y: penTop },
+        { x: PITCH.right - PITCH.penaltyBoxWidth, y: penTop },
+        { x: PITCH.right - PITCH.penaltyBoxWidth, y: penBot },
+        { x: PITCH.right, y: penBot },
+      ],
+      false
+    );
+    traceProjectedPolyline(
+      ctx,
+      [
+        { x: PITCH.right, y: goalBoxTop },
+        { x: PITCH.right - PITCH.goalBoxWidth, y: goalBoxTop },
+        { x: PITCH.right - PITCH.goalBoxWidth, y: goalBoxBot },
+        { x: PITCH.right, y: goalBoxBot },
+      ],
+      false
+    );
   });
 
+  // Penalty D-arcs
   strokeChalk(() => {
-    ctx.arc(PITCH.left + PITCH.penaltySpotOffset, PITCH.centerY, arcRadius, -arcHalfAngle, arcHalfAngle);
+    traceProjectedArc(ctx, PITCH.left + PITCH.penaltySpotOffset, PITCH.centerY, arcRadius, -arcHalfAngle, arcHalfAngle, 20);
   });
   strokeChalk(() => {
-    ctx.arc(PITCH.right - PITCH.penaltySpotOffset, PITCH.centerY, arcRadius, Math.PI - arcHalfAngle, Math.PI + arcHalfAngle);
+    traceProjectedArc(
+      ctx,
+      PITCH.right - PITCH.penaltySpotOffset,
+      PITCH.centerY,
+      arcRadius,
+      Math.PI - arcHalfAngle,
+      Math.PI + arcHalfAngle,
+      20
+    );
   });
 
+  // Corner arcs
   const cr = PITCH.cornerArcRadius;
-  strokeChalk(() => ctx.arc(PITCH.left, PITCH.top, cr, 0, Math.PI * 0.5));
-  strokeChalk(() => ctx.arc(PITCH.right, PITCH.top, cr, Math.PI * 0.5, Math.PI));
-  strokeChalk(() => ctx.arc(PITCH.right, PITCH.bottom, cr, Math.PI, Math.PI * 1.5));
-  strokeChalk(() => ctx.arc(PITCH.left, PITCH.bottom, cr, Math.PI * 1.5, Math.PI * 2));
+  strokeChalk(() => traceProjectedArc(ctx, PITCH.left, PITCH.top, cr, 0, Math.PI * 0.5, 10));
+  strokeChalk(() => traceProjectedArc(ctx, PITCH.right, PITCH.top, cr, Math.PI * 0.5, Math.PI, 10));
+  strokeChalk(() => traceProjectedArc(ctx, PITCH.right, PITCH.bottom, cr, Math.PI, Math.PI * 1.5, 10));
+  strokeChalk(() => traceProjectedArc(ctx, PITCH.left, PITCH.bottom, cr, Math.PI * 1.5, Math.PI * 2, 10));
 
   // Center spot & penalty spots
   for (const [sx, sy, sr] of [
@@ -249,42 +552,56 @@ function buildHandInkedStadiumLayer() {
     [PITCH.left + PITCH.penaltySpotOffset, PITCH.centerY, 4],
     [PITCH.right - PITCH.penaltySpotOffset, PITCH.centerY, 4],
   ]) {
+    const pt = projectPoint(sx, sy, 0);
     ctx.fillStyle = '#fffdf8';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.ellipse(pt.sx, pt.sy, sr * pt.scale, sr * pt.scale * 0.78, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
+
+  // 6. Towering Corner Floodlight Stanchions at far-left & far-right stadium corners!
+  drawFloodlightTower(ctx, 118, 152, -1, preset);
+  drawFloodlightTower(ctx, VIEWPORT.width - 118, 152, 1, preset);
 
   return offscreen;
 }
 
 export function createPitchRenderer() {
-  const staticLayer = buildHandInkedStadiumLayer();
+  const layerCache = {};
   let seats = createBeanCrowdSeats();
+
+  function getStaticLayer(mode) {
+    const key = mode || 'golden';
+    if (!layerCache[key]) {
+      layerCache[key] = buildHandInkedStadiumLayer(key);
+    }
+    return layerCache[key];
+  }
 
   function drawWavingFlags(ctx, state) {
     const t = state.simTime;
     const exc = state.crowdExcitement;
     const isGoal = state.phase === 'goal_celebration';
-    const speed = isGoal ? 12 : 4.4 + exc * 3.5;
+    const windBias = (state.weather?.windX ?? 10) * 0.14;
+    const speed = isGoal ? 12.5 : 4.6 + exc * 3.5;
 
     const hk = TEAMS.home.kit;
     const ak = TEAMS.away.kit;
     const flags = [
-      { x: 146, y: 24, primary: hk.crowdPrimary, accent: hk.crowdAccent, dir: 1 },
-      { x: 354, y: 24, primary: hk.crowdPrimary, accent: hk.crowdAccent, dir: 1 },
-      { x: 932, y: 24, primary: ak.crowdPrimary, accent: ak.crowdAccent, dir: -1 },
-      { x: 1050, y: 24, primary: ak.crowdPrimary, accent: ak.crowdAccent, dir: -1 },
+      { x: 204, y: 76, primary: hk.crowdPrimary, accent: hk.crowdAccent, dir: 1 },
+      { x: 374, y: 76, primary: hk.crowdPrimary, accent: hk.crowdAccent, dir: 1 },
+      { x: 910, y: 76, primary: ak.crowdPrimary, accent: ak.crowdAccent, dir: -1 },
+      { x: 1076, y: 76, primary: ak.crowdPrimary, accent: ak.crowdAccent, dir: -1 },
     ];
 
     for (let i = 0; i < flags.length; i += 1) {
       const f = flags[i];
-      const sway = Math.sin(t * speed + i * 1.7) * (isGoal ? 9 : 4.5);
+      const sway = Math.sin(t * speed + i * 1.7) * (isGoal ? 9 : 4.5) + windBias;
       const poleTopX = f.x + sway * 0.35;
-      const poleTopY = f.y - (isGoal ? 18 : 14);
+      const poleTopY = f.y - (isGoal ? 20 : 15);
 
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.4;
@@ -293,7 +610,7 @@ export function createPitchRenderer() {
       ctx.lineTo(poleTopX, poleTopY);
       ctx.stroke();
 
-      const tipX = poleTopX + f.dir * 24;
+      const tipX = poleTopX + f.dir * 25;
       const tipY = poleTopY + 5 + sway * 0.45;
       ctx.fillStyle = f.primary;
       ctx.strokeStyle = INK;
@@ -315,6 +632,86 @@ export function createPitchRenderer() {
     }
   }
 
+  function drawTeamDugouts(ctx, state) {
+    const isGoal = state.phase === 'goal_celebration';
+    const dugouts = [
+      { x: 462, y: 138, kit: TEAMS.home.kit, label: TEAMS.home.code },
+      { x: 742, y: 138, kit: TEAMS.away.kit, label: TEAMS.away.code },
+    ];
+
+    for (let d = 0; d < dugouts.length; d += 1) {
+      const dg = dugouts[d];
+      // Dugout shelter bench
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.82)';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(dg.x, dg.y - 16, 76, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Shelter roof accent bar
+      ctx.fillStyle = dg.kit.crowdPrimary;
+      ctx.fillRect(dg.x + 2, dg.y - 16, 72, 4.5);
+
+      // 3 miniature bean-head subs + animated coach jumping on goals!
+      for (let s = 0; s < 3; s += 1) {
+        const sx = dg.x + 16 + s * 22;
+        const hop = isGoal ? Math.abs(Math.sin(state.simTime * 13 + s + d * 2)) * 5 : 0;
+        const sy = dg.y - 5 - hop;
+
+        ctx.fillStyle = s === 0 ? '#334155' : dg.kit.jersey;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + 2.5, 5, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fffdf8';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy - 2.2, 3.8, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawPhotographers(ctx, state) {
+    const spots = [
+      { wx: PITCH.left - 34, wy: PITCH.top + 52, dir: 1 },
+      { wx: PITCH.left - 34, wy: PITCH.bottom - 52, dir: 1 },
+      { wx: PITCH.right + 34, wy: PITCH.top + 52, dir: -1 },
+      { wx: PITCH.right + 34, wy: PITCH.bottom - 52, dir: -1 },
+    ];
+    for (let i = 0; i < spots.length; i += 1) {
+      const sp = spots[i];
+      const pt = projectPoint(sp.wx, sp.wy, 0);
+      ctx.save();
+      ctx.translate(pt.sx, pt.sy);
+      // Bean-head photographer + camera lens
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 5.5, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fffdf8';
+      ctx.beginPath();
+      ctx.ellipse(0, -4, 4.4, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inked DSLR camera pointing onto pitch
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(sp.dir > 0 ? 3 : -10, -4.5, 7, 4.8);
+      ctx.strokeRect(sp.dir > 0 ? 3 : -10, -4.5, 7, 4.8);
+      ctx.restore();
+    }
+  }
+
   function drawBeanSpectators(ctx, state) {
     const t = state.simTime;
     const exc = state.crowdExcitement;
@@ -322,110 +719,120 @@ export function createPitchRenderer() {
 
     for (let i = 0; i < seats.length; i += 1) {
       const s = seats[i];
-      const jumpAmp = isGoal ? 6.2 : 0.7 + exc * 2.6;
+      // Mexican stadium wave ripples horizontally across the far stand on goals!
+      const wavePhase = isGoal ? Math.max(0, Math.sin(t * 7.5 - s.x * 0.014)) * 7.5 : 0;
+      const jumpAmp = isGoal ? 5.2 : 0.7 + exc * 2.5;
       const jumpFreq = isGoal ? 12.5 : 3.5 + exc * 3.4;
-      const bob = Math.abs(Math.sin(t * jumpFreq + s.phase)) * jumpAmp;
+      const bob = Math.abs(Math.sin(t * jumpFreq + s.phase)) * jumpAmp + wavePhase;
       const sy = s.y - bob;
 
       // Inked pill torso
       ctx.fillStyle = s.shirt;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.ellipse(s.x, sy + 4.5, 6.2, 4.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(s.x, sy + 4.2, 5.8, 4.1, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Chunky brown cheering arms raised on goals / excitement
       if (isGoal || (exc > 0.62 && i % 3 === 0)) {
         ctx.strokeStyle = INK;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.9;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(s.x - 4.5, sy + 2);
-        ctx.lineTo(s.x - 7.5, sy - 4.5);
-        ctx.moveTo(s.x + 4.5, sy + 2);
-        ctx.lineTo(s.x + 7.5, sy - 4.5);
+        ctx.moveTo(s.x - 4.2, sy + 1.8);
+        ctx.lineTo(s.x - 7, sy - 4.5);
+        ctx.moveTo(s.x + 4.2, sy + 1.8);
+        ctx.lineTo(s.x + 7, sy - 4.5);
         ctx.stroke();
       }
 
-      // Pure white slightly-wide Ricks-style bean head + thick ink outline + tiny oval eyes!
       ctx.fillStyle = '#fffdf8';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.7;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(s.x, sy - 1.5, 4.5, 3.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(s.x, sy - 1.5, 4.3, 3.6, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Tiny cartoon eyes
       ctx.fillStyle = INK;
-      ctx.fillRect(s.x - 2, sy - 2.4, 1.3, 1.8);
-      ctx.fillRect(s.x + 0.8, sy - 2.4, 1.3, 1.8);
+      ctx.fillRect(s.x - 1.9, sy - 2.3, 1.2, 1.7);
+      ctx.fillRect(s.x + 0.7, sy - 2.3, 1.2, 1.7);
 
-      // Waving inked scarf
-      if (s.hasScarf && (isGoal || exc > 0.52)) {
+      if (s.hasScarf && (isGoal || exc > 0.5)) {
         const wave = Math.sin(t * 14 + s.phase) * 5;
         ctx.strokeStyle = INK;
-        ctx.lineWidth = 3.8;
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
-        ctx.moveTo(s.x - 6, sy - 5.5);
-        ctx.lineTo(s.x + 6, sy - 8.5 + wave * 0.35);
+        ctx.moveTo(s.x - 5.5, sy - 5.2);
+        ctx.lineTo(s.x + 5.5, sy - 8 + wave * 0.35);
         ctx.stroke();
         ctx.strokeStyle = s.scarfColor;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.9;
         ctx.stroke();
       }
     }
 
     drawWavingFlags(ctx, state);
-
-    // Comic white starburst flashes in the stands on goals
-    if (isGoal) {
-      for (let f = 0; f < 16; f += 1) {
-        const pulse = Math.sin(t * 20 + f * 2.7);
-        if (pulse > 0.72) {
-          const seat = seats[(f * 23) % seats.length];
-          ctx.fillStyle = '#fffdf8';
-          ctx.strokeStyle = INK;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(seat.x, seat.y - 4, 5.2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-    }
   }
 
   function drawInkedAdBoards(ctx, state) {
     const isGoal = state.phase === 'goal_celebration';
-    const boardH = 15;
-    const topY = PITCH.top - 22;
-    const botY = PITCH.bottom + 8;
     const segCount = 8;
     const segW = PITCH.width / segCount;
 
-    for (let row = 0; row < 2; row += 1) {
-      const y = row === 0 ? topY : botY;
+    // Far touchline LED boards projected cleanly along the top edge
+    const farY = PITCH.top - 12;
+    const nearY = PITCH.bottom + 9;
+    const rows = [
+      { wy: farY, h: 13 },
+      { wy: nearY, h: 15 },
+    ];
+
+    for (let r = 0; r < rows.length; r += 1) {
+      const row = rows[r];
       for (let i = 0; i < segCount; i += 1) {
-        const x = PITCH.left + i * segW;
-        const brand = ADVERTISING_BOARDS[(i + row * 2) % ADVERTISING_BOARDS.length];
+        const wx0 = PITCH.left + i * segW + 3;
+        const wx1 = PITCH.left + (i + 1) * segW - 3;
+        const p0 = projectPoint(wx0, row.wy, 0);
+        const p1 = projectPoint(wx1, row.wy, 0);
+        const w = p1.sx - p0.sx;
+        const y = p0.sy - row.h * 0.5;
+        const brand = ADVERTISING_BOARDS[(i + r * 2) % ADVERTISING_BOARDS.length];
         const flashOn = isGoal && Math.floor(state.simTime * 8 + i) % 2 === 0;
 
         ctx.fillStyle = flashOn ? '#ffb703' : isGoal ? '#e63946' : brand.bg;
-        ctx.fillRect(x + 2, y, segW - 4, boardH);
+        ctx.fillRect(p0.sx, y, w, row.h);
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2;
-        ctx.strokeRect(x + 2, y, segW - 4, boardH);
+        ctx.strokeRect(p0.sx, y, w, row.h);
 
         ctx.fillStyle = flashOn ? INK : isGoal ? '#fffdf8' : brand.accent;
-        ctx.font = '900 8.5px "Arial Black", "Segoe UI", system-ui, sans-serif';
+        ctx.font = `900 ${r === 0 ? 7.8 : 8.5}px "Arial Black", "Segoe UI", system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(isGoal ? 'GOAL!! · TOP BINS' : brand.label, x + segW * 0.5, y + boardH * 0.5 + 0.5);
+        ctx.fillText(isGoal ? 'GOAL!! · TOP BINS' : brand.label, p0.sx + w * 0.5, y + row.h * 0.5 + 0.5);
       }
     }
+  }
+
+  function drawTurfSkidMarks(ctx, state) {
+    const marks = state.weather?.skidMarks;
+    if (!marks || marks.length === 0) return;
+    ctx.save();
+    for (let i = 0; i < marks.length; i += 1) {
+      const m = marks[i];
+      const p0 = projectPoint(m.x, m.y, 0);
+      const p1 = projectPoint(m.x + Math.cos(m.angle) * m.len, m.y + Math.sin(m.angle) * m.len, 0);
+      ctx.strokeStyle = `rgba(68, 52, 34, ${m.alpha})`;
+      ctx.lineWidth = 4.2 * p0.scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p0.sx, p0.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawCornerFlags(ctx, state) {
@@ -435,24 +842,28 @@ export function createPitchRenderer() {
       [PITCH.right, PITCH.bottom],
       [PITCH.left, PITCH.bottom],
     ];
-    const wave = Math.sin(state.simTime * 5.6) * 3.5;
+    const windDir = (state.weather?.windX ?? 10) >= 0 ? 1 : -1;
+    const windAmp = Math.min(1.6, Math.max(0.6, (state.weather?.windSpeedKmh ?? 10) / 12));
+    const wave = Math.sin(state.simTime * (5 + windAmp * 3)) * 3.2 * windAmp;
 
     for (let i = 0; i < corners.length; i += 1) {
       const [cx, cy] = corners[i];
+      const base = projectPoint(cx, cy, 0);
+      const poleH = 21 * base.scale;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx, cy - 19);
+      ctx.moveTo(base.sx, base.sy);
+      ctx.lineTo(base.sx, base.sy - poleH);
       ctx.stroke();
 
       ctx.fillStyle = i % 2 === 0 ? '#ffb703' : '#e63946';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(cx, cy - 19);
-      ctx.lineTo(cx + 14, cy - 15 + wave * 0.45);
-      ctx.lineTo(cx, cy - 9);
+      ctx.moveTo(base.sx, base.sy - poleH);
+      ctx.lineTo(base.sx + windDir * 14 * base.scale, base.sy - poleH + 4 + wave * 0.45);
+      ctx.lineTo(base.sx, base.sy - poleH + 10);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -467,60 +878,80 @@ export function createPitchRenderer() {
     const goalTop = PITCH.centerY - PITCH.goalWidth * 0.5;
     const goalBot = PITCH.centerY + PITCH.goalWidth * 0.5;
     const backX = xLine + dir * depth;
-    const barLift = 21;
+    const barZ = PITCH.goalHeight * 0.62;
+    const backTopZ = barZ * 0.72;
+
+    const fT0 = projectPoint(xLine, goalTop, 0);
+    const fB0 = projectPoint(xLine, goalBot, 0);
+    const fT1 = projectPoint(xLine, goalTop, barZ);
+    const fB1 = projectPoint(xLine, goalBot, barZ);
+
+    const bT0 = projectPoint(backX, goalTop, 0);
+    const bB0 = projectPoint(backX, goalBot, 0);
+    const bT1 = projectPoint(backX, goalTop, backTopZ);
+    const bB1 = projectPoint(backX, goalBot, backTopZ);
 
     const ripple = state.netRipple[side];
-    const bulgeWave = ripple.energy > 0.01 ? Math.sin(state.simTime * 34) * ripple.energy * 12 : 0;
+    const bulgeWave = ripple.energy > 0.01 ? Math.sin(state.simTime * 34) * ripple.energy * 14 : 0;
 
     ctx.save();
 
-    // Soft shaded interior box
-    ctx.fillStyle = 'rgba(36, 25, 20, 0.24)';
-    ctx.fillRect(isLeft ? backX : xLine, goalTop, depth, PITCH.goalWidth);
+    // Soft shaded interior ground pocket
+    ctx.fillStyle = 'rgba(20, 16, 14, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(fT0.sx, fT0.sy);
+    ctx.lineTo(bT0.sx, bT0.sy);
+    ctx.lineTo(bB0.sx, bB0.sy);
+    ctx.lineTo(fB0.sx, fB0.sy);
+    ctx.closePath();
+    ctx.fill();
 
     // Inked ground frame
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(xLine, goalTop);
-    ctx.lineTo(backX, goalTop);
-    ctx.lineTo(backX, goalBot);
-    ctx.lineTo(xLine, goalBot);
+    ctx.moveTo(fT0.sx, fT0.sy);
+    ctx.lineTo(bT0.sx, bT0.sy);
+    ctx.lineTo(bB0.sx, bB0.sy);
+    ctx.lineTo(fB0.sx, fB0.sy);
     ctx.stroke();
 
-    // Hand-inked 3D net mesh
-    ctx.strokeStyle = 'rgba(255, 253, 248, 0.72)';
-    ctx.lineWidth = 1.4;
+    // 3D perspective net mesh with live impact bulge!
+    ctx.strokeStyle = 'rgba(255, 253, 248, 0.74)';
+    ctx.lineWidth = 1.35;
     const rows = 9;
     for (let r = 0; r <= rows; r += 1) {
-      const ny = goalTop + (PITCH.goalWidth * r) / rows;
-      const distImpact = Math.abs(ny - ripple.impactY);
-      const localBulge = distImpact < 58 ? bulgeWave * (1 - distImpact / 58) : 0;
+      const frac = r / rows;
+      const wy = goalTop + PITCH.goalWidth * frac;
+      const distImpact = Math.abs(wy - ripple.impactY);
+      const localBulge = distImpact < 62 ? bulgeWave * (1 - distImpact / 62) : 0;
+      const pFrontTop = projectPoint(xLine, wy, barZ);
+      const pMidTop = projectPoint(xLine + dir * depth * 0.52 + dir * localBulge * 0.55, wy, barZ * 0.9);
+      const pBackTop = projectPoint(backX + dir * localBulge, wy, backTopZ);
+      const pBackBot = projectPoint(backX + dir * localBulge * 0.7, wy, 0);
+
       ctx.beginPath();
-      ctx.moveTo(xLine, ny - barLift);
-      ctx.quadraticCurveTo(
-        xLine + dir * depth * 0.55 + dir * localBulge * 0.6,
-        ny - barLift * 0.82,
-        backX + dir * localBulge,
-        ny - barLift * 0.45
-      );
-      ctx.lineTo(backX + dir * localBulge * 0.7, ny);
+      ctx.moveTo(pFrontTop.sx, pFrontTop.sy);
+      ctx.quadraticCurveTo(pMidTop.sx, pMidTop.sy, pBackTop.sx, pBackTop.sy);
+      ctx.lineTo(pBackBot.sx, pBackBot.sy);
       ctx.stroke();
     }
 
     const cols = 4;
     for (let c = 1; c <= cols; c += 1) {
       const t = c / cols;
-      const nx = xLine + dir * depth * t;
-      const lift = barLift * (1 - t * 0.55);
+      const wx = xLine + dir * depth * t;
+      const wz = barZ * (1 - t * 0.28);
+      const pTop = projectPoint(wx, goalTop, wz);
+      const pMid = projectPoint(wx + dir * bulgeWave * t, ripple.impactY, wz);
+      const pBot = projectPoint(wx, goalBot, wz);
       ctx.beginPath();
-      ctx.moveTo(nx, goalTop - lift);
-      ctx.quadraticCurveTo(nx + dir * bulgeWave * t, ripple.impactY - lift, nx, goalBot - lift);
+      ctx.moveTo(pTop.sx, pTop.sy);
+      ctx.quadraticCurveTo(pMid.sx, pMid.sy, pBot.sx, pBot.sy);
       ctx.stroke();
     }
 
-    // Back top roof frame (thick ink outline + cream-white bar)
-    function inkedPole(drawFn, width = 5.5) {
+    function inkedPole(drawFn, width = 5.2) {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = INK;
@@ -536,45 +967,44 @@ export function createPitchRenderer() {
       ctx.stroke();
     }
 
+    // Back roof supports
     inkedPole(() => {
-      ctx.moveTo(xLine, goalTop - barLift);
-      ctx.lineTo(backX, goalTop - barLift * 0.45);
-      ctx.lineTo(backX, goalBot - barLift * 0.45);
-      ctx.lineTo(xLine, goalBot - barLift);
+      ctx.moveTo(fT1.sx, fT1.sy);
+      ctx.lineTo(bT1.sx, bT1.sy);
+      ctx.lineTo(bB1.sx, bB1.sy);
+      ctx.lineTo(fB1.sx, fB1.sy);
     }, 2.8);
 
     inkedPole(() => {
-      ctx.moveTo(backX, goalTop - barLift * 0.45);
-      ctx.lineTo(backX, goalTop);
-      ctx.moveTo(backX, goalBot - barLift * 0.45);
-      ctx.lineTo(backX, goalBot);
+      ctx.moveTo(bT1.sx, bT1.sy);
+      ctx.lineTo(bT0.sx, bT0.sy);
+      ctx.moveTo(bB1.sx, bB1.sy);
+      ctx.lineTo(bB0.sx, bB0.sy);
     }, 2.4);
 
-    // Bold front goalposts and elevated crossbar
+    // Bold front goalposts & elevated crossbar
     inkedPole(() => {
-      ctx.moveTo(xLine, goalTop);
-      ctx.lineTo(xLine, goalTop - barLift);
-      ctx.lineTo(xLine, goalBot - barLift);
-      ctx.lineTo(xLine, goalBot);
-    }, 5);
+      ctx.moveTo(fT0.sx, fT0.sy);
+      ctx.lineTo(fT1.sx, fT1.sy);
+      ctx.lineTo(fB1.sx, fB1.sy);
+      ctx.lineTo(fB0.sx, fB0.sy);
+    }, 5.2);
 
     ctx.restore();
   }
 
   function drawInkedRadar(ctx, state) {
-    const rw = 136;
+    const rw = 142;
     const rh = 62;
-    const rx = 426;
-    const ry = PITCH.bottom + 27;
+    const rx = 422;
+    const ry = 648;
 
     ctx.save();
-    // Hard comic offset shadow
     ctx.fillStyle = INK;
     ctx.beginPath();
     ctx.roundRect(rx + 3, ry + 3, rw, rh, 7);
     ctx.fill();
 
-    // Cream sticker bezel + thick ink border
     ctx.fillStyle = CREAM;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.6;
@@ -589,7 +1019,8 @@ export function createPitchRenderer() {
     const mw = rw - pad * 2;
     const mh = rh - pad * 2;
 
-    ctx.fillStyle = '#5bb450';
+    const preset = getAtmospherePreset(state.weather);
+    ctx.fillStyle = preset.grassLight;
     ctx.fillRect(mx, my, mw, mh);
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.4;
@@ -626,9 +1057,131 @@ export function createPitchRenderer() {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(bx, by, 3, 0, Math.PI * 2);
+    ctx.arc(bx, by, 3.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderAtmosphereForeground(ctx, state) {
+    const weather = state.weather;
+    if (!weather) return;
+    const preset = getAtmospherePreset(weather);
+
+    ctx.save();
+
+    // 1. Volumetric stadium floodlight cones from the 4 corners!
+    if (preset.floodlightsOn) {
+      const cones = [
+        { ox: 100, oy: 22, tx: 480, ty: 380, spread: 210 },
+        { ox: VIEWPORT.width - 100, oy: 22, tx: VIEWPORT.width - 480, ty: 380, spread: 210 },
+      ];
+      for (let i = 0; i < cones.length; i += 1) {
+        const c = cones[i];
+        const grad = ctx.createLinearGradient(c.ox, c.oy, c.tx, c.ty);
+        grad.addColorStop(0, preset.floodlightColor);
+        grad.addColorStop(0.55, weather.mode === 'night' ? 'rgba(210, 236, 255, 0.08)' : 'rgba(255, 224, 150, 0.06)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(c.ox - 16, c.oy);
+        ctx.lineTo(c.ox + 16, c.oy);
+        ctx.lineTo(c.tx + c.spread, c.ty + 150);
+        ctx.lineTo(c.tx - c.spread, c.ty + 150);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 2. Golden Hour floating warm dust motes
+    if (weather.mode === 'golden') {
+      ctx.fillStyle = 'rgba(255, 236, 170, 0.42)';
+      for (let i = 0; i < weather.motes.length; i += 1) {
+        const m = weather.motes[i];
+        const pt = projectPoint(m.x, m.y, 18);
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3. Storm Rain slanted droplets & turf puddle splash ripples
+    if (weather.mode === 'rain') {
+      ctx.strokeStyle = 'rgba(210, 238, 255, 0.36)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = 0; i < weather.droplets.length; i += 1) {
+        const d = weather.droplets[i];
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - 4, d.y + d.len);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < weather.puddles.length; i += 1) {
+        const pd = weather.puddles[i];
+        const pt = projectPoint(pd.x, pd.y, 0);
+        const alpha = (pd.life / pd.maxLife) * 0.45;
+        ctx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(pt.sx, pt.sy, pd.r, pd.r * 0.55, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // 4. Touchline Photographer Camera Flashes!
+    for (let i = 0; i < weather.cameraFlashes.length; i += 1) {
+      const fl = weather.cameraFlashes[i];
+      const pt = projectPoint(fl.x, fl.y, 8);
+      const a = Math.max(0, fl.life / fl.maxLife);
+      const grad = ctx.createRadialGradient(pt.sx, pt.sy, 2, pt.sx, pt.sy, fl.radius * (1.2 - a * 0.3));
+      grad.addColorStop(0, `rgba(255, 255, 255, ${(a * 0.95).toFixed(2)})`);
+      grad.addColorStop(0.45, `rgba(255, 246, 200, ${(a * 0.55).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(pt.sx, pt.sy, fl.radius * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5. Instant Replay 0.45x Broadcast Frame Overlay
+    if (state.isReplayFrame) {
+      ctx.strokeStyle = '#ffb703';
+      ctx.lineWidth = 4;
+      const m = 18;
+      const len = 34;
+      ctx.beginPath();
+      // 4 viewfinder corner brackets
+      ctx.moveTo(m, m + len);
+      ctx.lineTo(m, m);
+      ctx.lineTo(m + len, m);
+      ctx.moveTo(VIEWPORT.width - m - len, m);
+      ctx.lineTo(VIEWPORT.width - m, m);
+      ctx.lineTo(VIEWPORT.width - m, m + len);
+      ctx.moveTo(m, VIEWPORT.height - m - len);
+      ctx.lineTo(m, VIEWPORT.height - m);
+      ctx.lineTo(m + len, VIEWPORT.height - m);
+      ctx.moveTo(VIEWPORT.width - m - len, VIEWPORT.height - m);
+      ctx.lineTo(VIEWPORT.width - m, VIEWPORT.height - m);
+      ctx.lineTo(VIEWPORT.width - m, VIEWPORT.height - m - len);
+      ctx.stroke();
+
+      // Top-left REPLAY pill
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.roundRect(30, 26, 224, 32, 8);
+      ctx.fill();
+      ctx.fillStyle = '#e63946';
+      ctx.beginPath();
+      ctx.arc(48, 42, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fffdf8';
+      ctx.font = '900 12px "Arial Black", "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('INSTANT REPLAY · 0.45X', 62, 42.5);
+    }
+
     ctx.restore();
   }
 
@@ -637,9 +1190,13 @@ export function createPitchRenderer() {
       seats = createBeanCrowdSeats();
     },
     renderBackground(ctx, state) {
-      ctx.drawImage(staticLayer, 0, 0);
+      const mode = state.weather?.mode ?? 'golden';
+      ctx.drawImage(getStaticLayer(mode), 0, 0);
       drawBeanSpectators(ctx, state);
+      drawTeamDugouts(ctx, state);
+      drawPhotographers(ctx, state);
       drawInkedAdBoards(ctx, state);
+      drawTurfSkidMarks(ctx, state);
       drawCornerFlags(ctx, state);
       drawInkedRadar(ctx, state);
     },
@@ -647,5 +1204,6 @@ export function createPitchRenderer() {
       drawInkedGoal3D(ctx, 'left', state);
       drawInkedGoal3D(ctx, 'right', state);
     },
+    renderAtmosphereForeground,
   };
 }

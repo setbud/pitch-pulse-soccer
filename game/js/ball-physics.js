@@ -1,6 +1,7 @@
-// 3D soccer ball physics: lofted vertical arcs, turf friction, curl spin, crossbar/post clangs, and goal detection.
+// 3D soccer ball physics: lofted vertical arcs, Magnus curl spin, wind drift, wet turf drag, post clangs, and goal detection.
 
 import { PHYSICS, PITCH } from './config.js';
+import { computeWindForce, getAtmospherePreset } from './weather-lighting.js';
 
 export function createBall() {
   return {
@@ -52,7 +53,7 @@ function recordTrailPoint(ball) {
   const speed = Math.hypot(ball.vx, ball.vy);
   if (speed > 210 || ball.z > 6) {
     ball.trail.push({ x: ball.x, y: ball.y, z: ball.z, speed });
-    if (ball.trail.length > 16) ball.trail.shift();
+    if (ball.trail.length > 22) ball.trail.shift();
   } else if (ball.trail.length > 0) {
     ball.trail.shift();
   }
@@ -112,10 +113,17 @@ export function updateBallPhysics(state, dt, callbacks = {}) {
   if (horizSpeed > 80 && Math.abs(ball.spin) > 0.01) {
     const perpX = -ball.vy / horizSpeed;
     const perpY = ball.vx / horizSpeed;
-    const curve = ball.spin * PHYSICS.ballSpinAcceleration * dt;
+    const curve = ball.spin * PHYSICS.ballSpinAcceleration * 1.15 * dt;
     ball.vx += perpX * curve;
     ball.vy += perpY * curve;
-    ball.spin *= Math.max(0, 1 - dt * 1.5);
+    ball.spin *= Math.max(0, 1 - dt * 1.45);
+  }
+
+  // Apply dynamic stadium wind drift to lofted passes and rising shots
+  if (ball.z > 4 && state.weather) {
+    const wind = computeWindForce(state.weather);
+    ball.vx += wind.ax * dt;
+    ball.vy += wind.ay * dt;
   }
 
   // Integrate 3D position
@@ -138,8 +146,10 @@ export function updateBallPhysics(state, dt, callbacks = {}) {
     }
   }
 
-  // Horizontal air vs turf drag
-  const drag = ball.z > 1 ? PHYSICS.ballAirDrag : PHYSICS.ballTurfDrag;
+  // Horizontal air vs turf drag (wet Storm Rain turf has lower drag for slick skidding passes!)
+  const preset = getAtmospherePreset(state.weather);
+  const turfDrag = PHYSICS.ballTurfDrag * preset.turfDragScale;
+  const drag = ball.z > 1 ? PHYSICS.ballAirDrag : turfDrag;
   const factor = Math.max(0, 1 - drag * dt);
   ball.vx *= factor;
   ball.vy *= factor;

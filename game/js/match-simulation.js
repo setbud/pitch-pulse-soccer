@@ -14,6 +14,10 @@ import {
 import { findBestPassTarget, updateOutfieldAI } from './player-ai.js';
 import { updateGoalkeeperAI } from './goalkeeper-ai.js';
 import { beginSetPiece, updateSetPieceAndRestarts } from './set-pieces.js';
+import { computePassTriangle, predictShotArc } from './tactics-engine.js';
+import { updateWeatherEffects } from './weather-lighting.js';
+import { beginInstantReplay, captureReplayFrame, stepInstantReplay } from './replay-recorder.js';
+import { startPenaltyShootout, stepPenaltyShootout } from './penalty-shootout.js';
 import {
   getActivePlayer,
   getPlayerById,
@@ -74,10 +78,15 @@ function stepHumanPlayer(state, dt, inputState, callbacks) {
     }
   }
 
-  // Update pass-target preview indicator for tactical visual clarity
+  // Update pass-triangle preview & curved shot-arc prediction for tactical clarity on the turf
   state.passIndicator = currentHasBall ? findBestPassTarget(current, state, aimAngle) : null;
+  state.passTriangle = currentHasBall ? computePassTriangle(current, state, aimAngle) : null;
   state.isChargingShot = currentHasBall && inputState.chargingShot;
   state.shotCharge = state.isChargingShot ? inputState.chargeRatio ?? 0 : 0;
+  state.shotArcPreview =
+    state.isChargingShot && state.shotCharge > 0.04
+      ? predictShotArc(current, aimAngle, state.shotCharge, state.weather)
+      : [];
   state.pressCommandActive = !currentHasBall && inputState.pressHeld;
 
   if (currentHasBall) {
@@ -111,15 +120,59 @@ export function stepMatchSimulation(state, dt, inputState, rng, callbacks = {}) 
   state.simTime += dt;
 
   if (state.phase === 'setup' || state.phase === 'paused' || state.phase === 'fulltime') {
+    updateWeatherEffects(state, dt);
     updateParticlesAndEffects(state, dt);
+    return;
+  }
+
+  // Interactive Penalty Shootout mode (Cup draw tie-breaker or dedicated shootout mode)
+  if (state.phase === 'shootout') {
+    stepPenaltyShootout(state, dt, inputState, rng, callbacks);
+    updateWeatherEffects(state, dt);
+    updateParticlesAndEffects(state, dt);
+    return;
+  }
+
+  // Slow-motion instant goal replay playback (skippable anytime with Pass/Tackle/Shoot!)
+  if (state.phase === 'replay') {
+    const skip = Boolean(inputState.passPressed || inputState.tacklePressed || inputState.shootReleased);
+    const stillPlaying = stepInstantReplay(state, dt, skip);
+    updateWeatherEffects(state, dt * 0.45);
+    updateParticlesAndEffects(state, dt * 0.45);
+    if (!stillPlaying) {
+      state.phase = 'goal_celebration';
+      state.phaseTimer = 0.02;
+      updateSetPieceAndRestarts(state, 0.05, inputState, callbacks);
+    }
     return;
   }
 
   // Micro hit-stop freeze on booming power shots and goals for crisp arcade impact weight
   if (state.hitStopTimer > 0) {
     state.hitStopTimer = Math.max(0, state.hitStopTimer - dt);
+    updateWeatherEffects(state, dt);
     updateParticlesAndEffects(state, dt);
     return;
+  }
+
+  // Trigger 0.45x instant goal replay right after the live celebration punch (in live interactive matches)
+  if (
+    state.phase === 'goal_celebration' &&
+    !state.disableAutoReplay &&
+    state.phaseTimer <= 0.85 &&
+    state.phaseTimer > 0.2 &&
+    state.replay &&
+    !state.replay.active &&
+    state.replay.frames.length >= 40
+  ) {
+    const scoringTeam = state.kickoffTeam === 'home' ? 'away' : 'home';
+    const lastGoal = state.goals[state.goals.length - 1];
+    const caption = lastGoal ? `#${lastGoal.scorerNum} ${lastGoal.scorerName} · ${lastGoal.speedKmh} KM/H` : 'GOAL REPLAY';
+    if (beginInstantReplay(state, scoringTeam, caption)) {
+      state.phase = 'replay';
+      if (callbacks.onReplayStart) callbacks.onReplayStart();
+      return;
+    }
   }
 
   // Handle kickoff countdowns, goal celebrations, half-time breather, and set pieces
@@ -184,6 +237,11 @@ export function stepMatchSimulation(state, dt, inputState, rng, callbacks = {}) 
       if (callbacks.onWhistle) callbacks.onWhistle('double');
     },
     onFullTime() {
+      // Cup knockout draws advance directly to an interactive Penalty Shootout!
+      if (state.matchMode === 'cup' && state.score.home === state.score.away) {
+        startPenaltyShootout(state, callbacks);
+        return;
+      }
       state.phase = 'fulltime';
       state.carrierId = null;
       state.statusPill = 'FULL TIME';
@@ -193,5 +251,9 @@ export function stepMatchSimulation(state, dt, inputState, rng, callbacks = {}) 
     },
   });
 
+  if (state.phase === 'playing' || (state.phase === 'goal_celebration' && state.phaseTimer > 1.85)) {
+    captureReplayFrame(state);
+  }
+  updateWeatherEffects(state, dt);
   updateParticlesAndEffects(state, dt);
 }

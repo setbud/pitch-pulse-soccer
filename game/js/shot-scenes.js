@@ -1,10 +1,11 @@
-// Deterministic autopilot scenes (?shot=match|attack|goal|fulltime&seed=1) running the real simulation engine.
+// Deterministic autopilot showcase scenes (?shot=match|attack|goal|fulltime&seed=7) driven by the real simulation engine.
 
 import { PHYSICS, PITCH } from './config.js';
 import { createSeededRng } from './random.js';
 import { createMatchState, getActivePlayer, getPlayerById } from './match-state.js';
 import { findBestPassTarget } from './player-ai.js';
 import { stepMatchSimulation } from './match-simulation.js';
+import { buildDemoCupFinalState } from './cup-tournament.js';
 
 function createEmptyInput() {
   return {
@@ -36,7 +37,6 @@ function buildAutopilotInput(state, chargeState, rng) {
 
   if (hasBall) {
     const distGoal = Math.hypot(PITCH.right - active.x, PITCH.centerY - active.y);
-    // Find nearest away defender pressure
     let nearestOppDist = Infinity;
     for (let i = 0; i < state.players.length; i += 1) {
       const opp = state.players[i];
@@ -45,7 +45,6 @@ function buildAutopilotInput(state, chargeState, rng) {
       if (d < nearestOppDist) nearestOppDist = d;
     }
 
-    // Charge and fire a rising corner shot when approaching the penalty area
     if (distGoal < 305 && Math.abs(active.y - PITCH.centerY) < 175) {
       const awayGk = state.players.find((m) => m.team === 'away' && m.role === 'GK');
       const farCorner = awayGk && awayGk.y > PITCH.centerY ? -58 : 58;
@@ -55,10 +54,10 @@ function buildAutopilotInput(state, chargeState, rng) {
       chargeState.ticks += 1;
       if (chargeState.ticks < 22) {
         inp.chargingShot = true;
-        inp.chargeRatio = Math.min(0.82, chargeState.ticks / 26);
+        inp.chargeRatio = Math.min(0.84, chargeState.ticks / 25);
       } else {
         inp.shootReleased = true;
-        inp.releasedChargeRatio = 0.72;
+        inp.releasedChargeRatio = 0.76;
         chargeState.ticks = 0;
       }
       inp.moveX = 0.65;
@@ -67,13 +66,11 @@ function buildAutopilotInput(state, chargeState, rng) {
     }
 
     chargeState.ticks = 0;
-
-    // Build real passing triangles: pass forward or release under pressure
     const mate = findBestPassTarget(active, state, 0);
     const shouldPass =
       mate &&
-      ((nearestOppDist < 72 && rng.next() < 0.24) ||
-        (mate.x > active.x + 70 && rng.next() < 0.095));
+      ((nearestOppDist < 76 && rng.next() < 0.25) ||
+        (mate.x > active.x + 68 && rng.next() < 0.11));
     if (shouldPass) {
       inp.mouseActive = true;
       inp.mouseX = mate.x;
@@ -86,7 +83,6 @@ function buildAutopilotInput(state, chargeState, rng) {
       return inp;
     }
 
-    // Dribble purposefully forward toward open channel
     inp.moveX = 1;
     inp.moveY = Math.sin(state.simTime * 2.1) * 0.48;
     inp.sprint = active.stamina > 34;
@@ -94,7 +90,6 @@ function buildAutopilotInput(state, chargeState, rng) {
   }
 
   chargeState.ticks = 0;
-  // Defend or chase loose ball with smart pressing
   const dx = ball.x - active.x;
   const dy = ball.y - active.y;
   const dist = Math.hypot(dx, dy);
@@ -113,11 +108,24 @@ function buildAutopilotInput(state, chargeState, rng) {
 
 export function stageShotScene(shotName, seed = 7) {
   const rng = createSeededRng(seed);
+  // Showcase distinct authentic stadium atmospheres: Golden Hour for cover/goal/final, Floodlight Night for curling strike!
+  const weatherMode = shotName === 'attack' ? 'night' : 'golden';
+  const isCupFinal = shotName === 'fulltime' || shotName === 'match' || shotName === 'goal';
+  const cup = isCupFinal ? buildDemoCupFinalState() : null;
+
   const state = createMatchState({
+    matchMode: isCupFinal ? 'cup' : 'quick',
     durationSec: 120,
     difficulty: 'pro',
+    homeFormation: '2-2-1',
+    homeMentality: shotName === 'attack' ? 'attack' : 'balanced',
+    weatherMode,
+    cup,
+    seed,
     startInSetup: false,
   });
+  // Keep deterministic scene staging crisp without entering slow-mo replay mid-capture
+  state.disableAutoReplay = true;
 
   const dt = PHYSICS.fixedDt;
   const chargeState = { ticks: 0 };
@@ -130,50 +138,63 @@ export function stageShotScene(shotName, seed = 7) {
     stepMatchSimulation(state, dt, inp, rng, {});
 
     if (shotName === 'match') {
-      // Crisp live attacking buildup with Home holding possession, pass target visible, and active clock
+      // Crisp 2.5D Golden Hour open-play buildup with unobstructed carrier, clear ball, chalk pass-triangle & live score!
+      const carrier = getPlayerById(state, state.carrierId);
+      let clearSpace = false;
+      if (carrier) {
+        let minOpp = Infinity;
+        for (let i = 0; i < state.players.length; i += 1) {
+          const opp = state.players[i];
+          if (opp.team === carrier.team) continue;
+          const d = Math.hypot(opp.x - carrier.x, opp.y - carrier.y);
+          if (d < minOpp) minOpp = d;
+        }
+        clearSpace = minOpp > 48;
+      }
       if (
-        step > 60 * 18 &&
+        step > 60 * 16 &&
         state.phase === 'playing' &&
         !state.banner.visible &&
         state.possessionTeam === 'home' &&
-        state.passIndicator !== null &&
-        state.ball.x > PITCH.centerX - 120 &&
+        clearSpace &&
+        state.passTriangle !== null &&
+        state.passTriangle.secondary !== null &&
+        state.ball.x > PITCH.centerX - 40 &&
         state.ball.x < PITCH.right - 220
       ) {
         captured = true;
         break;
       }
     } else if (shotName === 'attack') {
-      // Rising charged shot with sweeping golden arc soaring toward the right goal while keeper reacts
+      // Dramatic Floodlight Night rising curved shot with sweeping golden ribbon, BOOM! & diving keeper
       if (
         state.phase === 'playing' &&
         state.ball.isShot &&
         state.ball.shotTeam === 'home' &&
-        state.ball.z > 20 &&
-        state.ball.x > PITCH.right - 220 &&
-        state.ball.x < PITCH.right - 36 &&
-        state.ball.trail.length >= 6
+        state.ball.z > 22 &&
+        state.ball.x > PITCH.right - 210 &&
+        state.ball.x < PITCH.right - 46 &&
+        state.ball.trail.length >= 7
       ) {
         captured = true;
         break;
       }
     } else if (shotName === 'goal') {
-      // Right after a goal crosses the line, rippling the net with crowd & confetti erupting
-      if (state.phase === 'goal_celebration' && state.phaseTimer < 2.02 && state.phaseTimer > 1.45) {
+      // Goal eruption: ball bulging the rippling 3D net, TOP BINS! burst, lower-third Goal Ribbon & crowd wave
+      if (state.phase === 'goal_celebration' && state.phaseTimer < 2.25 && state.phaseTimer > 1.7) {
         captured = true;
         break;
       }
     } else if (shotName === 'fulltime') {
-      if (state.phase === 'fulltime') {
+      if (state.phase === 'fulltime' && state.score.home > state.score.away && state.goals.length >= 3) {
         captured = true;
         break;
       }
     }
   }
 
-  // If a seed didn't hit an exact highlight frame on first pass, step a fresh deterministic seed
-  if (!captured && seed < 40) {
-    return stageShotScene(shotName, seed + 5);
+  if (!captured && seed < 55) {
+    return stageShotScene(shotName, seed + 4);
   }
 
   return state;

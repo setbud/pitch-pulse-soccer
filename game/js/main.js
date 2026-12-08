@@ -1,8 +1,8 @@
-// Main orchestration entry for Pitch Pulse: canvas rendering loop, club selection sync, audio hooks, and shot mode.
+// Main orchestration entry for Pitch Pulse V2: 2.5D broadcast renderer, Inked Cup & shootout flows, instant replay, and live tactics.
 
 import { applyMatchClubs, PHYSICS, VIEWPORT } from './config.js';
 import { createSeededRng } from './random.js';
-import { createMatchState } from './match-state.js';
+import { createMatchState, showBanner } from './match-state.js';
 import { stepMatchSimulation } from './match-simulation.js';
 import { createPitchRenderer } from './pitch-renderer.js';
 import {
@@ -16,6 +16,10 @@ import { createTouchController } from './touch-controls.js';
 import { createCrowdAudio } from './crowd-audio.js';
 import { createHudController } from './hud-controller.js';
 import { startKickoff } from './set-pieces.js';
+import { getReplayRenderState } from './replay-recorder.js';
+import { renderShootoutOverlay, startPenaltyShootout } from './penalty-shootout.js';
+import { createCupTournament, getCupCurrentOpponentId, recordCupMatchResult } from './cup-tournament.js';
+import { MENTALITIES } from './tactics-engine.js';
 import { stageShotScene } from './shot-scenes.js';
 
 const canvas = document.getElementById('pitch-canvas');
@@ -29,6 +33,7 @@ const seedParam = Number(query.get('seed')) || Date.now();
 
 let rng = createSeededRng(seedParam);
 let matchState = null;
+let activeCup = null;
 
 const audioCallbacks = {
   onKick(intensity) {
@@ -50,37 +55,78 @@ const audioCallbacks = {
     audio.playGoalFanfare();
     audio.playWhistle('single');
   },
+  onReplayStart() {
+    audio.playReplayWhoosh();
+  },
   onFullTime(state) {
-    hud.openFulltimeDialog(state);
+    let cupOutcome = null;
+    if (state.cup && state.cup.active) {
+      cupOutcome = recordCupMatchResult(state.cup, state.score.home, state.score.away, state.shootout);
+    }
+    hud.openFulltimeDialog(state, cupOutcome);
   },
 };
 
-function previewTeamsOnPitch(homeClubId, awayClubId) {
-  applyMatchClubs(homeClubId, awayClubId);
+function previewOptionsOnPitch(opts) {
+  applyMatchClubs(opts.homeClubId, opts.awayClubId);
   pitchRenderer.syncTeamColors();
-  const opts = hud.getSelectedOptions();
   matchState = createMatchState({
     durationSec: opts.durationSec,
     difficulty: opts.difficulty,
+    homeFormation: opts.homeFormation,
+    weatherMode: opts.weatherMode,
     startInSetup: true,
   });
   renderFrame(matchState);
   hud.syncHud(matchState);
 }
 
-function startNewMatch(options) {
+function startNewMatch(options, reuseCup = false) {
   audio.unlock();
-  applyMatchClubs(options.homeClubId, options.awayClubId);
+  let awayClubId = options.awayClubId;
+
+  if (options.matchMode === 'cup') {
+    if (!reuseCup || !activeCup || activeCup.stage === 'complete') {
+      activeCup = createCupTournament(options.homeClubId, Date.now());
+    }
+    awayClubId = getCupCurrentOpponentId(activeCup);
+  } else {
+    activeCup = null;
+  }
+
+  applyMatchClubs(options.homeClubId, awayClubId);
   pitchRenderer.syncTeamColors();
   hud.syncTeamBranding();
   rng = createSeededRng(Date.now());
+
   matchState = createMatchState({
+    matchMode: options.matchMode,
     durationSec: options.durationSec,
     difficulty: options.difficulty,
+    homeFormation: options.homeFormation,
+    weatherMode: options.weatherMode,
+    cup: activeCup,
     startInSetup: false,
   });
-  startKickoff(matchState, 'home', audioCallbacks);
+
+  if (options.matchMode === 'shootout') {
+    startPenaltyShootout(matchState, audioCallbacks);
+  } else {
+    startKickoff(matchState, 'home', audioCallbacks);
+  }
   hud.closeAllDialogs();
+  hud.syncHud(matchState);
+}
+
+function advanceCupFinal() {
+  const opts = hud.getSelectedOptions();
+  startNewMatch({ ...opts, matchMode: 'cup' }, true);
+}
+
+function setLiveMentality(mentalityId) {
+  if (!matchState || !matchState.tactics || !MENTALITIES[mentalityId]) return;
+  matchState.tactics.homeMentality = mentalityId;
+  showBanner(matchState, 'TACTICS', MENTALITIES[mentalityId].label, `FORMATION ${matchState.tactics.homeFormation}`, 'neutral', 0.95);
   hud.syncHud(matchState);
 }
 
@@ -111,7 +157,7 @@ function resumeMatch() {
 
 function restartMatch() {
   const opts = hud.getSelectedOptions();
-  startNewMatch(opts);
+  startNewMatch(opts, false);
 }
 
 function toggleMute() {
@@ -121,8 +167,10 @@ function toggleMute() {
 }
 
 const hud = createHudController({
-  onStartMatch: startNewMatch,
-  onTeamsChanged: previewTeamsOnPitch,
+  onStartMatch: (opts) => startNewMatch(opts, false),
+  onAdvanceCup: advanceCupFinal,
+  onPreviewChanged: previewOptionsOnPitch,
+  onSetMentality: setLiveMentality,
   onOpenMainMenu: openMainMenu,
   onTogglePause: togglePause,
   onResumeMatch: resumeMatch,
@@ -135,6 +183,7 @@ const input = createInputController(canvas, {
   onTogglePause: togglePause,
   onRestart: restartMatch,
   onToggleMute: toggleMute,
+  onSetMentality: setLiveMentality,
 });
 
 createTouchController(input, {
@@ -142,20 +191,25 @@ createTouchController(input, {
 });
 
 function renderFrame(state) {
-  ctx.save();
+  const drawState = state.phase === 'replay' ? getReplayRenderState(state) : state;
 
-  if (state.cameraShake > 0.2) {
-    const shakeX = Math.sin(state.simTime * 74) * state.cameraShake * 0.55;
-    const shakeY = Math.cos(state.simTime * 61) * state.cameraShake * 0.45;
+  ctx.save();
+  if (drawState.cameraShake > 0.2 && !drawState.isReplayFrame) {
+    const shakeX = Math.sin(drawState.simTime * 74) * drawState.cameraShake * 0.55;
+    const shakeY = Math.cos(drawState.simTime * 61) * drawState.cameraShake * 0.45;
     ctx.translate(shakeX, shakeY);
   }
 
-  pitchRenderer.renderBackground(ctx, state);
-  renderTacticalOverlays(ctx, state);
-  renderPlayers(ctx, state);
-  renderSoccerBall(ctx, state);
-  pitchRenderer.renderGoals(ctx, state);
-  renderParticles(ctx, state);
+  pitchRenderer.renderBackground(ctx, drawState);
+  if (!drawState.isReplayFrame) {
+    renderTacticalOverlays(ctx, drawState);
+  }
+  renderPlayers(ctx, drawState);
+  renderSoccerBall(ctx, drawState);
+  pitchRenderer.renderGoals(ctx, drawState);
+  renderParticles(ctx, drawState);
+  renderShootoutOverlay(ctx, drawState);
+  pitchRenderer.renderAtmosphereForeground(ctx, drawState);
 
   ctx.restore();
 }
@@ -169,16 +223,21 @@ if (shotParam) {
   renderFrame(matchState);
   hud.syncHud(matchState);
   if (matchState.phase === 'fulltime') {
-    hud.openFulltimeDialog(matchState);
+    const cupOutcome =
+      matchState.cup && matchState.cup.active
+        ? recordCupMatchResult(matchState.cup, matchState.score.home, matchState.score.away, matchState.shootout)
+        : null;
+    hud.openFulltimeDialog(matchState, cupOutcome);
   }
 } else {
-  // Interactive live mode: stage vibrant pitch behind Main Menu Team Selector
   applyMatchClubs('crimson', 'alba');
   pitchRenderer.syncTeamColors();
   hud.syncTeamBranding();
   matchState = createMatchState({
     durationSec: 180,
     difficulty: 'pro',
+    homeFormation: '2-2-1',
+    weatherMode: 'golden',
     startInSetup: true,
   });
   renderFrame(matchState);
@@ -189,7 +248,6 @@ if (shotParam) {
   let accumulator = 0;
 
   function animationTick(nowMs) {
-    // Schedule next frame first so an unexpected error can never freeze the match loop
     requestAnimationFrame(animationTick);
 
     const frameSec = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) / 1000));
@@ -208,7 +266,7 @@ if (shotParam) {
         accumulator -= PHYSICS.fixedDt;
       }
 
-      audio.updateCrowdAmbience(matchState.crowdExcitement);
+      audio.updateCrowdAmbience(matchState.crowdExcitement, matchState.weather?.mode === 'rain');
       renderFrame(matchState);
       hud.syncHud(matchState);
     } catch (err) {
@@ -219,7 +277,6 @@ if (shotParam) {
   requestAnimationFrame(animationTick);
 }
 
-// Expose read-only inspection snapshot for local playtesting verification
 window.__pitchPulse = {
   getState: () => matchState,
   viewport: VIEWPORT,

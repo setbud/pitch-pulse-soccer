@@ -1,6 +1,7 @@
-// Keyboard and mouse input handling: movement, cursor aiming, shot charge meter, passing, tackling, and shortcuts.
+// Keyboard and mouse input handling: movement, 2.5D unprojected cursor aiming, shot charge, passing, tackling, and live tactics shortcuts.
 
 import { PHYSICS, VIEWPORT } from './config.js';
+import { unprojectScreen } from './broadcast-camera.js';
 
 export function createInputController(canvas, handlers = {}) {
   const keys = new Set();
@@ -32,8 +33,11 @@ export function createInputController(canvas, handlers = {}) {
   function updateMouseCoords(event) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    state.mouseX = ((event.clientX - rect.left) / rect.width) * VIEWPORT.width;
-    state.mouseY = ((event.clientY - rect.top) / rect.height) * VIEWPORT.height;
+    const screenX = ((event.clientX - rect.left) / rect.width) * VIEWPORT.width;
+    const screenY = ((event.clientY - rect.top) / rect.height) * VIEWPORT.height;
+    const world = unprojectScreen(screenX, screenY);
+    state.mouseX = world.x;
+    state.mouseY = world.y;
     state.mouseActive = true;
   }
 
@@ -54,6 +58,18 @@ export function createInputController(canvas, handlers = {}) {
     }
     if (code === 'KeyM') {
       if (handlers.onToggleMute) handlers.onToggleMute();
+      return;
+    }
+    if (code === 'Digit1') {
+      if (handlers.onSetMentality) handlers.onSetMentality('defend');
+      return;
+    }
+    if (code === 'Digit2') {
+      if (handlers.onSetMentality) handlers.onSetMentality('balanced');
+      return;
+    }
+    if (code === 'Digit3') {
+      if (handlers.onSetMentality) handlers.onSetMentality('attack');
       return;
     }
 
